@@ -20,8 +20,10 @@ missing = sorted(w for w in wraps if w not in gen_defs)
 wraps = {w for w in wraps if w in gen_defs}
 defsyms = [(f"__real_{w}", "0") for w in missing]
 print(f"{len(missing)} overrides target functions this game lacks")
+HEAP_GUARD_WRAPS = ["linear_context_with_opts", "ps5_heap_malloc", "ps5_heap_calloc", "ps5_heap_memalign",
+                    "ps5_heap_realloc", "ps5_heap_free", "ps5_heap_usable_size", "ps5_heap_owns"]   # port_heap_guard_ps5.c
 deps = [Path("/home/claude/build/openh264/libopenh264dec.a")] + [kit.B / "lib" / l for l in ("libopus.a", "libvpx.a", "libzstd.a")]
 print(f"{len(objs)} objects, {len(wraps)} wrapped guest functions")
 e = kit.link(objs, Path("/home/claude/build/link-game"), OUT, "PPSA99260", "Yoshi and the Mysterious Book",
-             dep_libs=deps, extra_wrap=sorted(wraps), extra_defsym=defsyms)
+             dep_libs=deps, extra_wrap=sorted(wraps) + HEAP_GUARD_WRAPS, extra_defsym=defsyms)
 print("built", e, e.stat().st_size)

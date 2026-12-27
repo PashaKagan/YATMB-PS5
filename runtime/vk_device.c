@@ -817,7 +817,11 @@ static int create_device(void) {
                     g_vk.device_local_mib > 0 && g_vk.device_local_mib <= 6144);
     VmaAllocatorCreateInfo ai = {.physicalDevice = g_vk.phys, .device = g_vk.device, .instance = g_vk.instance,
                                  .vulkanApiVersion = g_vk.api_version,
+#if defined(__PROSPERO__)
+                                 .preferredLargeHeapBlockSize = 16ull << 20,   // Pit Stop: 16 MiB blocks keep direct memory whole
+#else
                                  .preferredLargeHeapBlockSize = low_vram ? (64ull << 20) : 0,
+#endif
                                  .flags = (g_vk.has_buffer_device_address ? VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT : 0) |
                                           (g_vk.has_memory_budget ? VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT : 0),
                                  .pDeviceMemoryCallbacks = vk_headroom_callbacks()};
