@@ -82,9 +82,14 @@ int main(void) {
     }
     notify("Yoshi: building the game on this PS5 from %s. This takes about half an hour; keep the title open.",
            strrchr(nup, '/') + 1);
-    // the title folder this eboot runs from (installed from /data/homebrew), else the default
-    const char *title = getenv("YB_TITLE") ? getenv("YB_TITLE") : "/data/homebrew/PPSA99260";
-    YbParams p = {"/app0/builder/kit", nup, "/data/yatmb-ps5/build", title, 12};
+    // the title folder this eboot runs from (installed from /data/homebrew): builder/target.txt names it
+    char title[512] = "/data/homebrew/PPSA99260";
+    FILE *t = fopen("/app0/builder/target.txt", "r");
+    if (t) {
+        if (fgets(title, sizeof title, t)) title[strcspn(title, "\r\n")] = 0;
+        fclose(t);
+    }
+    YbParams p = {"/app0/builder/kit", nup, "/data/yatmb-ps5/build", title, 8};
     char err[2048];
     int rc = yb_build(&p, progress, NULL, err, sizeof err);
     if (rc) {

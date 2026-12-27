@@ -146,7 +146,11 @@ def main():
     for extra in ("pic0.dds",):
         if (ROOT / "ps5" / extra).is_file():
             shutil.copy2(ROOT / "ps5" / extra, out / "title/sce_sys" / extra)
-    shutil.copy2(ROOT / "ps5/yatmb.ini", out / "title/yatmb.ini")
+    # the ini for a title built on the console: the RomFS is the .nup the build used (modules.c's default), and there
+    # is no PC shader cache to match (no xlate_id: the title's translator names its own cache keys)
+    ini = [l for l in (ROOT / "ps5/yatmb.ini").read_text().splitlines()
+           if not l.startswith(("romfs =", "xlate_id =", "vk_ssbo_align", "gather_bias", "# match the PC"))]
+    (out / "title/yatmb.ini").write_text("\n".join(ini) + "\n")
     size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
     print(f"kit in {out}: {size >> 20} MiB, {len(wraps)} wrap candidates")
 
