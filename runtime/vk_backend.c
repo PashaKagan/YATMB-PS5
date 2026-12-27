@@ -512,7 +512,13 @@ WEAK void vk_program_release(const prog_t *p) { (void)p; }
 WEAK VkUsnap *vk_usnap_take(const uint64_t *handles, int n) { (void)handles, (void)n; return NULL; }
 WEAK void vk_usnap_install(VkUsnap *snap) { (void)snap; }
 
-static int vk_be_pool_init(pool_t *p) { vk_sync_start(); return vk_pool_init(p); }
+static int vk_be_pool_init(pool_t *p) {
+    vk_sync_start();
+#if defined(__PROSPERO__)
+    { static int32_t watch; extern int ps5_stall_watch_spawn(void); if (!plat_xchg32(&watch, 1)) ps5_stall_watch_spawn(); }
+#endif
+    return vk_pool_init(p);
+}
 static void vk_be_pool_fini(pool_t *p) {
     vk_sync_start();
     replay_drain(DR_POOL_FINI);
@@ -841,3 +847,33 @@ void vk_backend_shutdown(void) {
     vk_mem_shutdown();
     vk_shutdown();
 }
+
+#if defined(__PROSPERO__)
+// PS5 bring-up: when frames stop for 8 s, log the back end's state and every guest thread once (no debugger here).
+#include "kernel.h"
+static void ps5_stall_watch(void *arg) {
+    (void)arg;
+    uint64_t last = 0, still = 0;
+    int dumped = 0;
+    for (;;) {
+        plat_sleep_ms(1000);
+        uint64_t f = __atomic_load_n(&game_frames, __ATOMIC_RELAXED);
+        static unsigned tick;
+        if (++tick % 15 == 0)
+            rt_log("ps5 heartbeat: game frames %llu, presents %llu/%llu, replay %llu/%llu, sync %llu/%llu", (unsigned long long)f,
+                   (unsigned long long)r_presents_done, (unsigned long long)r_presents_queued, (unsigned long long)r_items_done,
+                   (unsigned long long)r_items_queued, (unsigned long long)vk_sync_fence_done(), (unsigned long long)vk_sync_issued());
+        if (f != last) { last = f; still = 0; dumped = 0; continue; }
+        if (dumped || ++still < (f ? 8u : 90u)) continue;
+        dumped = 1;
+        rt_log("ps5 stall watch: no frame for %llu s at frame %llu", (unsigned long long)still, (unsigned long long)f);
+        { extern int ps5_vm_lock_busy(void); int busy = 0;
+          for (int k = 0; k < 20; k++) busy += ps5_vm_lock_busy(), plat_sleep_ms(50);
+          rt_log("ps5 stall watch: guest memory lock held in %d of 20 samples", busy); }
+        vk_diag_report();
+        kern_dump_threads();
+    }
+
+}
+int ps5_stall_watch_spawn(void) { return plat_thread_spawn(ps5_stall_watch, NULL, "stall watch", 0); }
+#endif

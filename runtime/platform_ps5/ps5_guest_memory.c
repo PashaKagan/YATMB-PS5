@@ -1450,13 +1450,16 @@ void *plat_mem_alloc(size_t bytes) {
                    mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 #ifdef YATMB_PS5
     // Flexible memory is small; big runtime tables (YATMB's are larger than MKW's) come from direct memory instead.
+    // ps5_mem_map_host mallocs, and malloc can come back here: map it with vm_lock released.
     if (mapped == MAP_FAILED && !stopped) {
         size_t unit_bytes = (bytes + PS5_MEM_UNIT - 1) & ~(size_t)(PS5_MEM_UNIT - 1);
         int64_t phys = 0;
+        pthread_mutex_unlock(&vm_lock);
         void *d = ps5_mem_map_host(unit_bytes, PS5_MEM_UNIT, &phys);
+        if (d) memset(d, 0, unit_bytes);
+        fprintf(stderr, "PS5 memory: %zu-byte host allocation from direct memory at %p\n", unit_bytes, d);
+        pthread_mutex_lock(&vm_lock);
         if (d) {
-            memset(d, 0, unit_bytes);
-            fprintf(stderr, "PS5 memory: %zu-byte host allocation from direct memory at %p\n", unit_bytes, d);
             mapped = d;
             bytes = unit_bytes;
         }
@@ -3016,3 +3019,12 @@ bool ps5_guest_memory_shutdown(void) {
     pthread_mutex_unlock(&vm_lock);
     return ok;
 }
+
+#ifdef YATMB_PS5
+// Stall watch (vk_backend.c): 1 when another thread holds vm_lock right now.
+int ps5_vm_lock_busy(void) {
+    if (pthread_mutex_trylock(&vm_lock)) return 1;
+    pthread_mutex_unlock(&vm_lock);
+    return 0;
+}
+#endif
