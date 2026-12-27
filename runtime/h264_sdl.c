@@ -401,30 +401,191 @@ void h264_close(H264Dec *d) {
 
 #elif defined(__PROSPERO__)
 
-// PS5, no decoder yet: a stand-in that answers every packet with a black NV12 picture at its timestamp, so movies run
-// their course (black) and the game goes on instead of aborting on a failed InitializeH264Decoder.
-struct H264Dec { unsigned w, h; };
+// PS5: Cisco's OpenH264 decoder (BSD, built C++-only into libopenh264dec.a by ps5/build_openh264.py). Packets are made
+// Annex B (avcC length prefixes become start codes, SPS/PPS go in front after open or flush); pictures come out as I420
+// and are packed into NV12. OpenH264 reorders into display order itself and hands the timestamp back.
+#include <wels/codec_api.h>
+
+#define PAD 64
+
+struct H264Dec {
+    ISVCDecoder *dec;
+    unsigned w, h;
+    int nal_len, need_header, failures;
+    uint8_t *header, *scratch;
+    size_t header_size, scratch_cap;
+};
+
+static void grow(uint8_t **o, size_t *cap, size_t need) {
+    if (need + PAD <= *cap) return;
+    size_t ncap = (need + PAD) * 2;
+    uint8_t *p = realloc(*o, ncap);
+    if (!p) rt_fatal("h264: out of memory");
+    *o = p, *cap = ncap;
+}
+
+static void put_nal(uint8_t **o, size_t *n, size_t *cap, const uint8_t *p, size_t len) {
+    grow(o, cap, *n + len + 4);
+    static const uint8_t sc[4] = {0, 0, 0, 1};
+    memcpy(*o + *n, sc, 4), memcpy(*o + *n + 4, p, len);
+    *n += len + 4;
+}
+
+static void read_config(H264Dec *d, const uint8_t *p, size_t n) {
+    d->nal_len = 4;
+    if (!p || !n) return;
+    if (n >= 7 && p[0] == 1) {
+        d->nal_len = (p[4] & 3) + 1;
+        size_t at = 5, cap = 0;
+        for (int set = 0; set < 2 && at < n; set++) {
+            unsigned count = set ? p[at] : p[at] & 31;
+            at++;
+            for (unsigned k = 0; k < count && at + 2 <= n; k++) {
+                size_t len = (size_t)p[at] << 8 | p[at + 1];
+                at += 2;
+                if (at + len > n) break;
+                put_nal(&d->header, &d->header_size, &cap, p + at, len);
+                at += len;
+            }
+        }
+    } else {
+        d->header = malloc(n);
+        if (!d->header) rt_fatal("h264: out of memory");
+        memcpy(d->header, p, n), d->header_size = n;
+    }
+}
+
+static int annexb(const uint8_t *p, size_t n) {
+    return n >= 4 && p[0] == 0 && p[1] == 0 && (p[2] == 1 || (p[2] == 0 && p[3] == 1));
+}
+
+static size_t prepare(H264Dec *d, const uint8_t *p, size_t n) {
+    size_t out = 0;
+    if (d->need_header && d->header_size) {
+        grow(&d->scratch, &d->scratch_cap, d->header_size);
+        memcpy(d->scratch, d->header, d->header_size);
+        out = d->header_size;
+    }
+    d->need_header = 0;
+    if (annexb(p, n)) {
+        grow(&d->scratch, &d->scratch_cap, out + n);
+        memcpy(d->scratch + out, p, n);
+        out += n;
+    } else {
+        for (size_t at = 0; at + (size_t)d->nal_len <= n;) {
+            size_t len = 0;
+            for (int k = 0; k < d->nal_len; k++) len = len << 8 | p[at + k];
+            at += (size_t)d->nal_len;
+            if (len > n - at) len = n - at;
+            put_nal(&d->scratch, &out, &d->scratch_cap, p + at, len);
+            at += len;
+        }
+    }
+    if (out) grow(&d->scratch, &d->scratch_cap, out), memset(d->scratch + out, 0, PAD);
+    return out;
+}
+
 H264Dec *h264_open(unsigned w, unsigned h, const uint8_t *config, size_t config_size) {
-    (void)config, (void)config_size;
-    if (!w || !h || w > 8192 || h > 8192) return NULL;
     H264Dec *d = calloc(1, sizeof *d);
-    if (d) d->w = w, d->h = h;
+    if (!d) return NULL;
+    if (WelsCreateDecoder(&d->dec) || !d->dec) {
+        rt_log("h264: WelsCreateDecoder failed");
+        free(d);
+        return NULL;
+    }
+    SDecodingParam prm;
+    memset(&prm, 0, sizeof prm);
+    prm.eEcActiveIdc = ERROR_CON_SLICE_COPY;
+    prm.sVideoProperty.eVideoBsType = VIDEO_BITSTREAM_AVC;
+    int trace = WELS_LOG_QUIET;
+    (*d->dec)->SetOption(d->dec, DECODER_OPTION_TRACE_LEVEL, &trace);
+    if ((*d->dec)->Initialize(d->dec, &prm)) {
+        rt_log("h264: OpenH264 Initialize failed");
+        WelsDestroyDecoder(d->dec);
+        free(d);
+        return NULL;
+    }
+    d->w = w, d->h = h, d->need_header = 1;
+    read_config(d, config, config_size);
     return d;
 }
-int h264_decode(H264Dec *d, const uint8_t *data, size_t size, int64_t pts, int end, H264Pic *out, int max) {
-    (void)data, (void)end;
-    if (!d || !size || max < 1) return 0;
-    size_t luma = (size_t)d->w * d->h, chroma = (size_t)((d->w + 1) / 2) * ((d->h + 1) / 2) * 2;
-    uint8_t *p = malloc(luma + chroma);
-    if (!p) return 0;
-    memset(p, 16, luma);            // video-range black
-    memset(p + luma, 128, chroma);  // neutral chroma
-    out[0] = (H264Pic){.nv12 = p, .w = (uint16_t)d->w, .h = (uint16_t)d->h, .pts = pts};
+
+static int take(H264Dec *d, unsigned char *const dst[3], const SBufferInfo *bi, H264Pic *pic) {
+    if (bi->iBufferStatus != 1 || !dst[0] || !dst[1] || !dst[2]) return 0;
+    const SSysMEMBuffer *sb = &bi->UsrData.sSystemBuffer;
+    unsigned fw = (unsigned)sb->iWidth, fh = (unsigned)sb->iHeight;
+    if (!fw || !fh) return 0;
+    unsigned w = d->w && d->w < fw ? d->w : fw, h = d->h && d->h < fh ? d->h : fh;
+    size_t cw = (w + 1) / 2, ch = (h + 1) / 2;
+    uint8_t *o = malloc((size_t)w * h + 2 * cw * ch);
+    if (!o) rt_fatal("h264: out of memory for a %ux%u picture", w, h);
+    for (unsigned y = 0; y < h; y++) memcpy(o + (size_t)y * w, dst[0] + (size_t)y * sb->iStride[0], w);
+    uint8_t *uv = o + (size_t)w * h;
+    for (size_t y = 0; y < ch; y++) {
+        const uint8_t *u = dst[1] + y * sb->iStride[1], *v = dst[2] + y * sb->iStride[1];
+        uint8_t *row = uv + y * 2 * cw;
+        for (size_t x = 0; x < cw; x++) row[2 * x] = u[x], row[2 * x + 1] = v[x];
+    }
+    *pic = (H264Pic){o, (uint16_t)w, (uint16_t)h, (int64_t)bi->uiOutYuvTimeStamp};
     return 1;
 }
-void h264_flush(H264Dec *d) { (void)d; }
-void h264_close(H264Dec *d) { free(d); }
-const char *h264_backend(void) { return "ps5 black-frame stand-in"; }
+
+int h264_decode(H264Dec *d, const uint8_t *data, size_t size, int64_t pts, int end, H264Pic *out, int max) {
+    if (!d || !d->dec) return 0;
+    int n = 0;
+    if (data && size) {
+        size_t len = prepare(d, data, size);
+        if (len) {
+            unsigned char *dst[3] = {0};
+            SBufferInfo bi;
+            memset(&bi, 0, sizeof bi);
+            bi.uiInBsTimeStamp = (unsigned long long)pts;
+            DECODING_STATE st = (*d->dec)->DecodeFrameNoDelay(d->dec, d->scratch, (int)len, dst, &bi);
+            if (st != dsErrorFree && d->failures++ < 4) rt_log("h264: OpenH264 decode state %#x", (unsigned)st);
+            H264Pic pic;
+            if (take(d, dst, &bi, &pic)) {
+                if (n < max) out[n++] = pic;
+                else free(pic.nv12);
+            }
+        }
+    }
+    if (end) {
+        int remain = 0;
+        (*d->dec)->GetOption(d->dec, DECODER_OPTION_NUM_OF_FRAMES_REMAINING_IN_BUFFER, &remain);
+        for (int k = 0; k < remain + 1 && k < 32; k++) {
+            unsigned char *dst[3] = {0};
+            SBufferInfo bi;
+            memset(&bi, 0, sizeof bi);
+            (*d->dec)->FlushFrame(d->dec, dst, &bi);
+            H264Pic pic;
+            if (!take(d, dst, &bi, &pic)) break;
+            if (n < max) out[n++] = pic;
+            else free(pic.nv12);
+        }
+        d->need_header = 1;
+    }
+    return n;
+}
+
+void h264_flush(H264Dec *d) {
+    if (!d || !d->dec) return;
+    for (int k = 0; k < 32; k++) {   // drop what is buffered
+        unsigned char *dst[3] = {0};
+        SBufferInfo bi;
+        memset(&bi, 0, sizeof bi);
+        (*d->dec)->FlushFrame(d->dec, dst, &bi);
+        if (bi.iBufferStatus != 1) break;
+    }
+    d->need_header = 1;
+}
+
+void h264_close(H264Dec *d) {
+    if (!d) return;
+    if (d->dec) (*d->dec)->Uninitialize(d->dec), WelsDestroyDecoder(d->dec);
+    free(d->header), free(d->scratch), free(d);
+}
+
+const char *h264_backend(void) { return "OpenH264 (software)"; }
 
 #else
 

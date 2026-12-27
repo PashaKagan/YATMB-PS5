@@ -26,7 +26,7 @@ COMMON = ["-fPIC", "-fno-strict-aliasing", "-ffunction-sections", "-fdata-sectio
           "-D__PROSPERO__", "-DMKW_PS5_NATIVE", "-DYATMB_PS5", "-femulated-tls", "-fno-plt", "-Dvk_sync_finish=yatmb_vk_sync_finish", "-DVK_NO_PROTOTYPES", "-include", str(kit.DEPS_INC / "volk.h"),
           "-DIMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS", "-fno-jump-tables", *kit.SYS_INC,
           *(f"-I{g}" for g in GENS), f"-I{RT / 'platform_ps5'}", f"-I{RT}", f"-I{RT / 'third_party'}", f"-I{RT / 'third_party/imgui'}",
-          f"-I{TEMPLATE / 'ps5/src'}", f"-I{RT / 'third_party/eglantine'}", f"-I{RT / 'third_party/fidelityfx'}", f"-I{RT / 'third_party/xess/inc'}"]
+          f"-I{TEMPLATE / 'ps5/src'}", f"-I{RT / 'third_party/eglantine'}", f"-I{RT / 'third_party/fidelityfx'}", f"-I{RT / 'third_party/xess/inc'}", "-I/home/claude/deps/openh264/codec/api"]
 CXXINC = ["-isystem", str(kit.B / "sdk_include/c++/v1")]
 
 def one(src: Path):

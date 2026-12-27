@@ -20,7 +20,7 @@ missing = sorted(w for w in wraps if w not in gen_defs)
 wraps = {w for w in wraps if w in gen_defs}
 defsyms = [(f"__real_{w}", "0") for w in missing]
 print(f"{len(missing)} overrides target functions this game lacks")
-deps = [kit.B / "lib" / l for l in ("libopus.a", "libvpx.a", "libzstd.a")]
+deps = [Path("/home/claude/build/openh264/libopenh264dec.a")] + [kit.B / "lib" / l for l in ("libopus.a", "libvpx.a", "libzstd.a")]
 print(f"{len(objs)} objects, {len(wraps)} wrapped guest functions")
 e = kit.link(objs, Path("/home/claude/build/link-game"), OUT, "PPSA99260", "Yoshi and the Mysterious Book",
              dep_libs=deps, extra_wrap=sorted(wraps), extra_defsym=defsyms)
