@@ -540,7 +540,14 @@ static void check_stale_runtime_version(void) {
                built, disk);
 }
 
+#if defined(__PROSPERO__)
+extern void platform_init(const char *title_name);
+#endif
 int main(int argc, char **argv) {
+#if defined(__PROSPERO__)
+    platform_init("Yoshi PS5");   // stderr to klog, splash dismissed
+    (void)argc; argc = 1;         // the shell's argv is not ours
+#endif
     mem_init();   // first: claim the guest address space before anything else can land there; reads totk.ini
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);

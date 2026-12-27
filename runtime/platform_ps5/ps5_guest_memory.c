@@ -1448,6 +1448,20 @@ void *plat_mem_alloc(size_t bytes) {
     pthread_mutex_lock(&vm_lock);
     void *mapped = stopped ? MAP_FAILED :
                    mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+#ifdef YATMB_PS5
+    // Flexible memory is small; big runtime tables (YATMB's are larger than MKW's) come from direct memory instead.
+    if (mapped == MAP_FAILED && !stopped) {
+        size_t unit_bytes = (bytes + PS5_MEM_UNIT - 1) & ~(size_t)(PS5_MEM_UNIT - 1);
+        int64_t phys = 0;
+        void *d = ps5_mem_map_host(unit_bytes, PS5_MEM_UNIT, &phys);
+        if (d) {
+            memset(d, 0, unit_bytes);
+            fprintf(stderr, "PS5 memory: %zu-byte host allocation from direct memory at %p\n", unit_bytes, d);
+            mapped = d;
+            bytes = unit_bytes;
+        }
+    }
+#endif
     if (mapped != MAP_FAILED) {
         uint64_t base = (uintptr_t)mapped;
         VmRange **slot = range_slot(base);

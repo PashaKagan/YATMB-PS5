@@ -399,6 +399,33 @@ void h264_close(H264Dec *d) {
     free(d);
 }
 
+#elif defined(__PROSPERO__)
+
+// PS5, no decoder yet: a stand-in that answers every packet with a black NV12 picture at its timestamp, so movies run
+// their course (black) and the game goes on instead of aborting on a failed InitializeH264Decoder.
+struct H264Dec { unsigned w, h; };
+H264Dec *h264_open(unsigned w, unsigned h, const uint8_t *config, size_t config_size) {
+    (void)config, (void)config_size;
+    if (!w || !h || w > 8192 || h > 8192) return NULL;
+    H264Dec *d = calloc(1, sizeof *d);
+    if (d) d->w = w, d->h = h;
+    return d;
+}
+int h264_decode(H264Dec *d, const uint8_t *data, size_t size, int64_t pts, int end, H264Pic *out, int max) {
+    (void)data, (void)end;
+    if (!d || !size || max < 1) return 0;
+    size_t luma = (size_t)d->w * d->h, chroma = (size_t)((d->w + 1) / 2) * ((d->h + 1) / 2) * 2;
+    uint8_t *p = malloc(luma + chroma);
+    if (!p) return 0;
+    memset(p, 16, luma);            // video-range black
+    memset(p + luma, 128, chroma);  // neutral chroma
+    out[0] = (H264Pic){.nv12 = p, .w = (uint16_t)d->w, .h = (uint16_t)d->h, .pts = pts};
+    return 1;
+}
+void h264_flush(H264Dec *d) { (void)d; }
+void h264_close(H264Dec *d) { free(d); }
+const char *h264_backend(void) { return "ps5 black-frame stand-in"; }
+
 #else
 
 H264Dec *h264_open(unsigned w, unsigned h, const uint8_t *config, size_t config_size) {

@@ -30,7 +30,11 @@
 
 #define MAX_H 4096
 #define NCORE 6                          // Switch 2 applications run on cores 0-5 (Bananza main.npdm ACI0 ThreadInfo)
+#if defined(__PROSPERO__)
+#define HOST_STACK (1ull << 20)          // PS5: real pthread stacks, no lazy commit (Pit Stop uses 1 MiB)
+#else
 #define HOST_STACK (256ull << 20)        // reserved, committed on demand
+#endif
 #define TLR_SIZE 0x200
 #define THREAD_OBJ_SIZE 0x400            // "current thread object" at TLR+0x1F8 (d2r-mobile thread.c)
 #define TLS_SIZE 0x2000

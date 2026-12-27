@@ -13,6 +13,9 @@
 #include "dispatch.h"
 #include "host.h"
 #include "platform/platform.h"
+#if defined(__PROSPERO__)
+#include "platform_ps5/ps5_memory.h"
+#endif
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -93,10 +96,24 @@ void rt_register_host(uint64_t addr, GuestFn fn) {
 }
 
 static void *table_alloc(uint64_t bytes) {
+#if defined(__PROSPERO__)
+    // Too big for the PS5's flexible memory: direct memory at an OS-chosen address (the PS5 platform's own helper).
+    int64_t phys = 0;
+    void *p = ps5_mem_map_host(bytes, PS5_MEM_UNIT, &phys);
+    if (p) {
+        memset(p, 0, bytes);
+        rt_log("dispatch: %llu-byte table at %p (direct memory)", (unsigned long long)bytes, p);
+    }
+    return p;
+#else
     return plat_mem_alloc(bytes);   // zero pages, backed on first write
+#endif
 }
 
 static void table_seal(void *p, uint64_t bytes) {
+#if defined(__PROSPERO__)
+    (void)p; (void)bytes; return;   // a host direct-memory map, not a guest range
+#endif
     if (!plat_mem_protect((uint64_t)(uintptr_t)p, bytes, PLAT_PROT_READ)) rt_fatal("dispatch: sealing the table failed");
 }
 

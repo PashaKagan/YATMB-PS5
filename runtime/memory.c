@@ -209,6 +209,9 @@ static void protect(uint64_t a, uint64_t n, int prot, const char *what) {
 // The process is re-run when a region is taken: Windows places DLLs, heaps and thread stacks at random addresses,
 // and a fresh process gets a fresh layout.
 static void reexec_or_fail(const char *what) {
+#if defined(__PROSPERO__)
+    rt_fatal("memory: %s is not free on PS5", what);
+#endif
     const char *e = cfg_get("TOTK_REEXEC");
     int n = e ? atoi(e) : 0;
     if (n >= REEXEC_LIMIT) rt_fatal("memory: %s is not free after %d attempts", what, n);
@@ -231,6 +234,12 @@ void mem_init(void) {
 
     // Stack and heap block, then the alias region above it, both searched below the module window.
     uint64_t low = 0, alias = 0;
+#if defined(__PROSPERO__)
+    // Pit Stop's console-proven placement (ps5-high144): stack/heap right below the modules, alias at 64 GiB.
+    if (reserve_at(160 * GiB - LOW_SIZE, LOW_SIZE, 1)) low = 160 * GiB - LOW_SIZE;
+    if (low && reserve_at(64 * GiB, ALIAS_SIZE, 1)) alias = 64 * GiB;
+    fprintf(stderr, "yatmb-ps5: guest low=%#llx alias=%#llx\n", (unsigned long long)low, (unsigned long long)alias);
+#endif
     for (uint64_t at = LOW_SEARCH_FROM; at + LOW_SIZE <= mods_lo && !low; at += GiB)
         if (reserve_at(at, LOW_SIZE, 1)) low = at;
     if (!low) reexec_or_fail("a 6 GiB stack and heap block below 2^39");
