@@ -1301,7 +1301,7 @@ pub fn run_lift(cfg: &LiftConfig) -> Result<LiftReport> {
     let nro_start = mods
         .last()
         .map(|m| m.base + m.size)
-        .unwrap_or(layout::FIRST_BASE);
+        .unwrap_or_else(layout::first_base);
     let nros = match &cfg.nro_dir {
         Some(dir) => layout::layout_nros(nro_start, dir, cfg.nro_filter.as_deref())?,
         None => Vec::new(),

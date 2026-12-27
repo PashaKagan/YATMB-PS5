@@ -10,6 +10,14 @@ use serde::{Deserialize, Serialize};
 use crate::nso::Nso;
 
 pub const FIRST_BASE: u64 = 0x70_0000_0000;
+
+/// The first module's base: FIRST_BASE, or ST_FIRST_BASE (hex) for another console's address map (PS5: 0x2800000000).
+pub fn first_base() -> u64 {
+    std::env::var("ST_FIRST_BASE")
+        .ok()
+        .and_then(|v| u64::from_str_radix(v.trim_start_matches("0x"), 16).ok())
+        .unwrap_or(FIRST_BASE)
+}
 pub const ALIGN: u64 = 0x20_0000;
 pub const NRO_ALIGN: u64 = 0x1_0000;
 pub const ADDRESS_LIMIT: u64 = 1u64 << 39;
@@ -52,7 +60,7 @@ pub fn layout_filtered(exefs: &Path, only: Option<&[String]>) -> Result<Vec<Modu
         .filter(|list| !list.is_empty())
         .map(|list| list.iter().map(|s| s.as_str()).collect());
     let mut out = Vec::new();
-    let mut base = FIRST_BASE;
+    let mut base = first_base();
     for name in ORDER {
         if let Some(ref f) = filter
             && !f.contains(name)

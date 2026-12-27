@@ -107,6 +107,10 @@ static void log_open(int game) {
         cut = plat_last_sep(dir);
         char *f = strrchr(dir, '/');
         if (f > cut) cut = f;
+#if defined(__PROSPERO__)
+        snprintf(dir, sizeof dir, "/data/yatmb-ps5/x"); plat_file_mkdir_p("/data/yatmb-ps5");
+        cut = strrchr(dir, '/');
+#endif
     }
     if (cut && (size_t)(cut - dir) + sizeof "/logs" <= sizeof dir) {
         const char *sn = game_profile()->short_name;

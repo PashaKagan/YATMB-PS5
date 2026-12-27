@@ -71,7 +71,24 @@ static void mesa_cache_beside_exe(void) {
     plat_setenv("MESA_SHADER_CACHE_DIR", dir);
 }
 
+#ifdef __PROSPERO__
+// PS5: RADV is linked into the title; volk takes its entry points from the ICD directly (no loader).
+extern VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vk_icdGetInstanceProcAddr(VkInstance instance, const char *name);
+void ps5_volk_init(void) {
+    static int done;
+    if (!done) { volkInitializeCustom(vk_icdGetInstanceProcAddr); done = 1; }
+}
+#define PS5_VOLK_INIT() ps5_volk_init()
+#define PS5_VOLK_INSTANCE(i) volkLoadInstance(i)
+#define PS5_VOLK_DEVICE(d) volkLoadDevice(d)
+#else
+#define PS5_VOLK_INIT() ((void)0)
+#define PS5_VOLK_INSTANCE(i) ((void)0)
+#define PS5_VOLK_DEVICE(d) ((void)0)
+#endif
+
 static int create_instance(void) {
+    PS5_VOLK_INIT();
     mesa_cache_beside_exe();
     const char *ext[48];
     uint32_t n_ext = (uint32_t)gfx_window_vk_extensions(ext, 16);
@@ -131,6 +148,7 @@ static int create_instance(void) {
                                .enabledLayerCount = validate ? 1 : 0, .ppEnabledLayerNames = layers};
     rdoc_init();
     VkResult r = vkCreateInstance(&ci, NULL, &g_vk.instance);
+    if (r == VK_SUCCESS) PS5_VOLK_INSTANCE(g_vk.instance);
     if (r != VK_SUCCESS) {
         rt_log("vk: vkCreateInstance failed (%d); is a Vulkan 1.3 driver installed?", (int)r);
         vk_dlss_abort_pre_device();
@@ -189,7 +207,9 @@ uint64_t vk_vram_bytes_early(void) {
     VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .apiVersion = VK_API_VERSION_1_1};
     VkInstanceCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app};
     VkInstance inst;
+    PS5_VOLK_INIT();
     if (vkCreateInstance(&ci, NULL, &inst) != VK_SUCCESS) return 0;
+    PS5_VOLK_INSTANCE(inst);
     VkPhysicalDevice pd[16];
     uint32_t n = 16;
     if (vkEnumeratePhysicalDevices(inst, &n, pd) < 0) n = 0;   // VK_INCOMPLETE keeps the first 16
@@ -675,6 +695,7 @@ static int create_device(void) {
     }
     free(c);
     if (r != VK_SUCCESS) { rt_log("vk: vkCreateDevice failed (%d)", (int)r); return 0; }
+    PS5_VOLK_DEVICE(g_vk.device);
     if (g_vk.has_depth_bias_control) {
         g_vk.cmd_set_depth_bias2 =
             (PFN_vkCmdSetDepthBias2EXT)vkGetDeviceProcAddr(g_vk.device, "vkCmdSetDepthBias2EXT");

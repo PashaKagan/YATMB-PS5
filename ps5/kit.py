@@ -7,14 +7,15 @@ B = KIT / "ps5-bundle"
 ZIG = KIT / "zig/zig"
 ZINC = KIT / "zig/lib/include"
 DEPS_INC = Path(os.environ.get("PS5_DEPS_INC", "/home/claude/deps/inc"))
-CC = [str(ZIG), "cc", "-target", "x86_64-freebsd", "-mcpu=znver2"]
-CXX = [str(ZIG), "c++", "-target", "x86_64-freebsd", "-mcpu=znver2"]
+CC = [str(ZIG), "clang", "-target", "x86_64-sie-ps5", "-march=znver2"]
+GEN_CC = [str(ZIG), "cc", "-target", "x86_64-freebsd", "-mcpu=znver2"]   # lifted code, as Pit Stop's player builder
+CXX = [str(ZIG), "clang", "--driver-mode=g++", "-target", "x86_64-sie-ps5", "-march=znver2"]
 LD = [str(ZIG), "ld.lld"]
 SYS_INC = ["-nostdinc", "-isystem", str(ZINC), "-isystem", str(B / "sdk_include"), "-isystem", str(DEPS_INC)]
 
 WRAP_SYMS = ("pthread_create", "pthread_join", "pthread_detach", "fclose", "fflush", "malloc", "calloc", "realloc",
              "free", "posix_memalign", "aligned_alloc", "memalign", "malloc_usable_size", "reallocf", "reallocarray",
-             "getline", "getdelim")
+             "getline", "getdelim", "memcmp")
 DEFSYM_CORE = (
     "qsort_r", "mkstemps", "openlog", "popen", "pclose", "open_memstream", "__xuname", "__assert",
     "__memset_chk", "regcomp", "regexec", "regfree", "regerror", "localtime_r", "newlocale", "freelocale",
@@ -43,10 +44,11 @@ def platform_syms():
     out = run(["llvm-nm", "-g", "--defined-only", B / "lib/libps5platform.a"])
     return {l.split()[-1] for l in out.splitlines() if len(l.split()) == 3}
 
-def link(objs, work: Path, out_dir: Path, title_id: str, title_name: str, dep_libs=(), extra_wrap=()):
+def link(objs, work: Path, out_dir: Path, title_id: str, title_name: str, dep_libs=(), extra_wrap=(), extra_defsym=()):
     work.mkdir(parents=True, exist_ok=True); out_dir.mkdir(parents=True, exist_ok=True)
     combined = work / "combined.o"
-    run([*LD, "-r", "--gc-sections", "-u", "main", "-u", "catchReturnFromMain", *objs, "-o", combined])
+    keep = [a for w in extra_wrap for a in ("-u", f"__wrap_{w}")]
+    run([*LD, "-r", "-u", "main", "-u", "catchReturnFromMain", *keep, *objs, "-o", combined])
     ps = platform_syms()
     defs = list(DEFSYM_CORE) + [o for o in DEFSYM_OPT if f"ps5_{o}" in ps]
     local_map = work / "radv-platform-local.map"
@@ -54,7 +56,7 @@ def link(objs, work: Path, out_dir: Path, title_id: str, title_name: str, dep_li
     agc = [B / "lib/libSceAgc.so", B / "lib/libSceAgcDriver.so"]
     flags = ["-m", "elf_x86_64", "-pie", "-z", "max-page-size=0x4000", "--hash-style=gnu",
              "-T", B / "ld/ps5-pie-unwind.ld", "-L", B / "ld", "--eh-frame-hdr",
-             *(f"--wrap={n}" for n in (*WRAP_SYMS, *extra_wrap)), *(f"--defsym={n}=ps5_{n}" for n in defs),
+             *(f"--wrap={n}" for n in (*WRAP_SYMS, *extra_wrap)), *(f"--defsym={n}=ps5_{n}" for n in defs), *(f"--defsym={a}={b}" for a, b in extra_defsym),
              "--version-script", local_map, "--version-script", B / "ld/app-symbols.map", "--exclude-libs=ALL", "-e", "_start"]
     sos = sorted((B / "sdk_lib").glob("*.so"))
     inputs = [B / "lib/app_crt.o", combined, *dep_libs, *agc, "-L", B / "sdk_lib",

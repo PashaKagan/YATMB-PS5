@@ -19,7 +19,12 @@
 
 #define PAGE 0x1000ull
 #define GiB (1ull << 30)
+#ifdef __PROSPERO__
+// PS5: the title's own mappings sit low; 36 GiB up to the modules at 160 GiB is free (Pit Stop's ps5-low36 probe).
+#define LOW_SEARCH_FROM (36ull << 30)
+#else
 #define LOW_SEARCH_FROM 0x100000000ull
+#endif
 // Switch 2 sizes (Donkey Kong Bananza): the game sizes its heap from TotalMemorySize (GetInfo 6), so the pool and the
 // heap block are the Switch 2's, not the Switch 1's 0xCD500000 and 4 GiB. The heap is committed as the game asks
 // (SetHeapSize), and Windows commit charge only grows with it.

@@ -1,3 +1,7 @@
+#pragma once
+#if defined(__PROSPERO__)
+#include "../platform_ps5/platform.h"
+#else
 // Platform layer: threads, time, locks, atomics, files. Runtime code calls this instead of the OS; one implementation
 // per OS (win32.c, linux.c). The FP control register lives in the per-architecture fp_*.h headers, inline, because
 // lifted FP code touches it on every operation.
@@ -397,3 +401,4 @@ PlatChild *plat_child_start(const char *exe, const char *arg, uint32_t *err);
 void plat_child_stop(PlatChild *c);                       // kills the child and frees c
 int plat_child_write(PlatChild *c, const void *data, size_t n);   // 1 when all n bytes were written
 long plat_child_read(PlatChild *c, void *buf, size_t cap);        // bytes read (at least 1); 0 or negative: pipe broke
+#endif // __PROSPERO__
