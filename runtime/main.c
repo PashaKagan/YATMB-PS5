@@ -541,6 +541,31 @@ static void check_stale_runtime_version(void) {
 }
 
 #if defined(__PROSPERO__)
+// The PS5 platform layer's speed switches (from Pit Stop's PS5 profile, where Mario Kart's own perf.c turns them on;
+// YATMB has no such code). TOTK_PS5_TUNE=0 (ps5_tune = 0 in yatmb.ini) leaves them all off.
+static void ps5_tune_line(const char *line) { fprintf(stderr, "%s\n", line); }
+static void ps5_tune(void) {
+    const char *t = cfg_get("TOTK_PS5_TUNE");
+    if (t && !strcmp(t, "0")) { fprintf(stderr, "ps5 tune: off\n"); return; }
+    int r[11];
+    r[0] = plat_tsc_clock_mode(1);            // rdtsc clock: Pit Stop measured -1.0 ms per frame
+    r[1] = plat_memcmp_mode(1);               // AVX2 memcmp for the game and RADV
+    r[2] = plat_pw_batch_mode(1);             // write watch: batched protection changes
+    r[3] = plat_pw_hot_mode(1);               // write watch: hot pages stay writable
+    r[4] = plat_pw_fault_batch_mode(1);       // write watch: sequential faults unprotect a run
+    r[5] = plat_mem_decommit_run_mode(1);     // one unmap per run of units
+    r[6] = plat_mem_commit_run_mode(1);       // commits back runs of units in one call
+    r[7] = plat_mem_fill_window_mode(1);
+    r[8] = plat_mem_fault_run_mode(1);        // write faults back fresh runs of up to 32 units
+    r[9] = plat_mem_commit_split_mode(1);
+    r[10] = plat_mem_back_hold_order_mode(1);
+    fprintf(stderr, "ps5 tune: tsc %d memcmp %d pw_batch %d pw_hot %d pw_fault_batch %d decommit_run %d commit_run %d "
+            "fill_window %d fault_run %d commit_split %d back_hold_order %d\n",
+            r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10]);
+    if (r[1] > 0) plat_memcmp_probe(ps5_tune_line);
+}
+#endif
+#if defined(__PROSPERO__)
 extern void platform_init(const char *title_name);
 #endif
 int main(int argc, char **argv) {
@@ -548,7 +573,10 @@ int main(int argc, char **argv) {
     platform_init("Yoshi PS5");   // stderr to klog, splash dismissed
     (void)argc; argc = 1;         // the shell's argv is not ours
 #endif
-    mem_init();   // first: claim the guest address space before anything else can land there; reads totk.ini
+    mem_init();
+#if defined(__PROSPERO__)
+    ps5_tune();
+#endif   // first: claim the guest address space before anything else can land there; reads totk.ini
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
     plat_crash_hook(crash_handler);
