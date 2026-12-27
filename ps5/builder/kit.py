@@ -150,6 +150,9 @@ def main():
     # is no PC shader cache to match (no xlate_id: the title's translator names its own cache keys)
     ini = [l for l in (ROOT / "ps5/yatmb.ini").read_text().splitlines()
            if not l.startswith(("romfs =", "xlate_id =", "vk_ssbo_align", "gather_bias", "# match the PC"))]
+    # and every shader the title has recorded in play (shader-programs.bin / shader-answers.bin) is translated in the
+    # background at start (boot.c prewarm_main), so a scene seen once never stutters again after a rebuild
+    ini.append("test_prepare_shaders = 1")
     (out / "title/yatmb.ini").write_text("\n".join(ini) + "\n")
     size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
     print(f"kit in {out}: {size >> 20} MiB, {len(wraps)} wrap candidates")

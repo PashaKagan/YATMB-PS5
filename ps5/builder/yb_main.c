@@ -89,7 +89,7 @@ int main(void) {
         if (fgets(title, sizeof title, t)) title[strcspn(title, "\r\n")] = 0;
         fclose(t);
     }
-    YbParams p = {"/app0/builder/kit", nup, "/data/yatmb-ps5/build", title, 8};
+    YbParams p = {"/app0/builder/kit", nup, "/data/yatmb-ps5/build", title, 8, NULL};
     char err[2048];
     int rc = yb_build(&p, progress, NULL, err, sizeof err);
     if (rc) {

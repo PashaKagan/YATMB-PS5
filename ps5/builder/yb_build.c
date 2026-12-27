@@ -322,12 +322,13 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
     const char *kit = p->kit, *work = p->work;
     char path[1024], exefs[1024], gen[1024];
     mkdirs(work);
-    snprintf(exefs, sizeof exefs, "%s/exefs", work);
+    snprintf(exefs, sizeof exefs, "%s", p->exefs ? p->exefs : "");
+    if (!p->exefs) snprintf(exefs, sizeof exefs, "%s/exefs", work);
     snprintf(gen, sizeof gen, "%s/gen", work);
     say(r, "start", 0, 0, "building from %s", p->nup);
 
     // 1. ExeFS
-    {
+    if (!p->exefs) {
         StrList a = {0};
         sl_push(&a, "st-recomp"), sl_push(&a, "extract-nup"), sl_push(&a, p->nup), sl_push(&a, "--out"), sl_push(&a, work);
         sl_push(&a, "--only"), sl_push(&a, "exefs"), sl_push(&a, "--overlay-update");
@@ -514,7 +515,7 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
         for (int i = 0; i < stubs_l.n; i++) {
             size_t n;
             uint8_t *so = slurp(stubs_l.v[i], &n);
-            if (!so || stub_read(so, n, &stubs[i], e, sizeof e)) return fail(r, "stub %s: %s", stubs_l.v[i], so ? e : "unreadable");
+            if (!so || !stub_read(so, n, &stubs[i], e, sizeof e)) return fail(r, "stub %s: %s", stubs_l.v[i], so ? e : "unreadable");
             free(so);
         }
         ModuleOptions mo = {"eboot.elf", 0x02000009, 0x08050001, NULL, 0};
@@ -539,7 +540,8 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
         void *idx = slurp(path, &n);
         char dst[1024];
         snprintf(dst, sizeof dst, "%s/romfs-index.bin", p->title);
-        if (!idx || !spit(dst, idx, n)) return free(idx), fail(r, "cannot install romfs-index.bin");
+        if (!idx && access(p->nup, R_OK)) say(r, "install", 0, 0, "no RomFS index (no .nup at %s: a test build)", p->nup);
+        else if (!idx || !spit(dst, idx, n)) return free(idx), fail(r, "cannot install romfs-index.bin");
         free(idx);
         snprintf(dst, sizeof dst, "%s/exefs", p->title);
         mkdirs(dst);

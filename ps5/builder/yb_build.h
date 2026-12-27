@@ -8,6 +8,7 @@ typedef struct {
     const char *work;       // a scratch folder (ExeFS, layout.h and the glue land here), e.g. /data/yatmb-ps5/build
     const char *title;      // the title folder to write, e.g. /data/homebrew/PPSA99260
     int jobs;               // compile threads (0: as many as the kit says)
+    const char *exefs;      // an ExeFS folder to use instead of extracting one from the .nup (NULL: extract)
 } YbParams;
 
 // Progress: a stage name, done and total (both 0 when the stage counts nothing), and a line for the log.
