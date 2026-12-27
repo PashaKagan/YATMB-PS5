@@ -57,6 +57,20 @@ static VmRange *ranges;
 static VmRange *cleanup_pending;
 static bool stopped;
 static pthread_mutex_t vm_lock = PTHREAD_MUTEX_INITIALIZER;
+#ifdef YATMB_PS5
+// Stall watch: who took vm_lock last (source line, thread, caller), read without the lock.
+static volatile int vm_lock_line;
+static volatile uint32_t vm_lock_tid;
+static volatile uintptr_t vm_lock_caller;
+static inline void vm_lock_note(int line, uintptr_t caller) {
+    vm_lock_line = line, vm_lock_tid = plat_thread_id(), vm_lock_caller = caller;
+}
+#define VM_LOCK() (pthread_mutex_lock(&vm_lock), vm_lock_note(__LINE__, (uintptr_t)__builtin_return_address(0)))
+#define VM_TRYLOCK() (pthread_mutex_trylock(&vm_lock) ? 1 : (vm_lock_note(__LINE__, (uintptr_t)__builtin_return_address(0)), 0))
+#else
+#define VM_LOCK() pthread_mutex_lock(&vm_lock)
+#define VM_TRYLOCK() pthread_mutex_trylock(&vm_lock)
+#endif
 
 static size_t backed_units[3];
 static size_t backed_by_cause[PLAT_BACK_N];
@@ -84,11 +98,15 @@ static pthread_once_t fault_once = PTHREAD_ONCE_INIT;
 
 // Held across the unit's backing (direct-memory calls, an unpack): a waiter sleeps once a wait runs long, so a holder
 // off its CPU gets one back (ps5_spin_lock, ps5_memory.h).
-static inline void unit_lock(Ps5MixedBlock *u) { ps5_spin_lock_id(&u->lock, PS5_SPIN_UNIT); }
+static inline void unit_lock(Ps5MixedBlock *u) { ps5_spin_lock_id(&u->lock, PS5_SPIN_UNIT); u->owner_tid = plat_thread_id(); }
 
-static inline bool unit_trylock(Ps5MixedBlock *u) { return !__atomic_test_and_set(&u->lock, __ATOMIC_ACQUIRE); }
+static inline bool unit_trylock(Ps5MixedBlock *u) {
+    if (__atomic_test_and_set(&u->lock, __ATOMIC_ACQUIRE)) return false;
+    u->owner_tid = plat_thread_id();
+    return true;
+}
 
-static inline void unit_unlock(Ps5MixedBlock *u) { ps5_spin_unlock(&u->lock); }
+static inline void unit_unlock(Ps5MixedBlock *u) { u->owner_tid = 0; ps5_spin_unlock(&u->lock); }
 
 static bool sdk_ok(const char *operation, uint64_t address, uint64_t bytes, int result) {
     if (result)
@@ -1406,7 +1424,7 @@ int plat_mem_reserve(uint64_t address, uint64_t bytes, int watch) {
     if (bytes == (1ull << 36)) kind = RANGE_ALIAS;
     else if (watch && bytes >= (4ull << 30)) kind = RANGE_HEAP;
 
-    pthread_mutex_lock(&vm_lock);
+    VM_LOCK();
     VmRange **slot = range_slot(address);
     bool exact = false;
     void *unexpected = NULL;
@@ -1445,7 +1463,7 @@ void *plat_mem_alloc(size_t bytes) {
     bytes = (bytes + PS5_MEM_PAGE - 1) & ~(size_t)(PS5_MEM_PAGE - 1);
     VmRange *range = calloc(1, sizeof *range);
     if (!range) return NULL;
-    pthread_mutex_lock(&vm_lock);
+    VM_LOCK();
     void *mapped = stopped ? MAP_FAILED :
                    mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 #ifdef YATMB_PS5
@@ -1458,7 +1476,7 @@ void *plat_mem_alloc(size_t bytes) {
         void *d = ps5_mem_map_host(unit_bytes, PS5_MEM_UNIT, &phys);
         if (d) memset(d, 0, unit_bytes);
         fprintf(stderr, "PS5 memory: %zu-byte host allocation from direct memory at %p\n", unit_bytes, d);
-        pthread_mutex_lock(&vm_lock);
+        VM_LOCK();
         if (d) {
             mapped = d;
             bytes = unit_bytes;
@@ -1560,7 +1578,10 @@ static int64_t decommit_units(VmRange *range, uint64_t at, uint64_t end) {
 }
 
 typedef enum { COMMIT, DECOMMIT, PROTECT } Change;
+static volatile uint64_t chg_cur_addr, chg_cur_bytes, chg_cur_at, chg_cur_iters;   // stall watch
+static volatile int chg_cur_stage;
 static bool change(uint64_t address, uint64_t bytes, Change action, int protection) {
+    chg_cur_addr = address, chg_cur_bytes = bytes, chg_cur_at = 0, chg_cur_stage = 1;
     if (!bytes || (address | bytes) % PAGE || bytes > UINT64_MAX - address) return false;
     uint64_t end = address + bytes;
     VmRange *range = *range_slot(address);
@@ -1584,7 +1605,9 @@ static bool change(uint64_t address, uint64_t bytes, Change action, int protecti
     // failed", 15/11/2026, the governor's zero reclaim running).
     for (uint64_t at = address; at < end; at += PAGE) {
         Ps5MixedBlock *unit = find_unit(range, at, false);
+        chg_cur_at = at, chg_cur_stage = 2, chg_cur_iters++;
         if (unit) unit_lock(unit);
+        chg_cur_stage = 3;
         Ps5GuestPage state = unit ? ps5_mixed_state(unit, at) : PS5_GUEST_RESERVED;
         if (unit) unit_unlock(unit);
         if (state == PS5_GUEST_FREE || (action == PROTECT && state == PS5_GUEST_RESERVED)) {
@@ -1625,7 +1648,9 @@ static bool change(uint64_t address, uint64_t bytes, Change action, int protecti
                 continue;
             }
         }
+        chg_cur_at = at, chg_cur_stage = 4, chg_cur_iters++;
         Ps5MixedBlock *unit = find_unit(range, at, action == COMMIT);
+        chg_cur_stage = 5;
         if (!unit) {
             if (action == DECOMMIT) continue;
             if (batching) { CHANGE_RELEASE(); ps5_mem_batch_end(); }
@@ -1633,6 +1658,7 @@ static bool change(uint64_t address, uint64_t bytes, Change action, int protecti
         }
         if (!batching) {
             unit_lock(unit);
+            chg_cur_stage = 6;
         } else if (!nheld || held[nheld - 1] != unit) {
             if (nheld == (int)(sizeof held / sizeof *held)) CHANGE_RELEASE();
             if (!ok_all) { ps5_mem_batch_end(); return false; }
@@ -1702,9 +1728,9 @@ static int change_locked(uint64_t address, uint64_t bytes, Change action, int pr
     uint64_t t0 = plat_now_ns(), wait = 0;
     uintptr_t hra = 0;
     int hact = 0;
-    if (pthread_mutex_trylock(&vm_lock)) {
+    if (VM_TRYLOCK()) {
         hra = __atomic_load_n(&vm_holder_ra, __ATOMIC_RELAXED), hact = __atomic_load_n(&vm_holder_act, __ATOMIC_RELAXED);
-        pthread_mutex_lock(&vm_lock);
+        VM_LOCK();
         wait = plat_now_ns() - t0;
     }
     __atomic_store_n(&vm_holder_ra, ra, __ATOMIC_RELAXED), __atomic_store_n(&vm_holder_act, (int)action, __ATOMIC_RELAXED);
@@ -2111,7 +2137,7 @@ static int state_locked(uint64_t address, uint64_t limit, uint64_t *end) {
 }
 
 int plat_mem_state(uint64_t address, uint64_t limit, uint64_t *end) {
-    pthread_mutex_lock(&vm_lock);
+    VM_LOCK();
     int state = state_locked(address, limit, end);
     pthread_mutex_unlock(&vm_lock);
     return state;
@@ -2125,7 +2151,7 @@ static bool readable_locked(uint64_t address, uint64_t bytes) {
 }
 
 int plat_mem_readable(uint64_t address, uint64_t bytes) {
-    pthread_mutex_lock(&vm_lock);
+    VM_LOCK();
     bool ok = readable_locked(address, bytes ? bytes : 1);
     pthread_mutex_unlock(&vm_lock);
     return ok;
@@ -2134,11 +2160,11 @@ int plat_mem_readable(uint64_t address, uint64_t bytes) {
 int plat_mem_read(uint64_t address, void *out, size_t bytes) {
     if (!bytes) return 1;
     if (!out) return 0;
-    pthread_mutex_lock(&vm_lock);
+    VM_LOCK();
     bool ok = readable_locked(address, bytes);
     pthread_mutex_unlock(&vm_lock);
     if (!ok || !plat_mem_back(address, bytes)) return 0;
-    pthread_mutex_lock(&vm_lock);
+    VM_LOCK();
     ok = readable_locked(address, bytes);
     // Guarded: a page the early-read watch protects faults here with vm_lock held, and the fault hook's frz_lock is
     // held by mem_early_watch waiting for vm_lock (run 25's hang, fault_guard.c). The copy fails instead; mem_copy_out
@@ -3006,7 +3032,7 @@ static bool release_ranges(VmRange *range) {
 }
 
 bool ps5_guest_memory_shutdown(void) {
-    pthread_mutex_lock(&vm_lock);
+    VM_LOCK();
     if (stopped) {
         pthread_mutex_unlock(&vm_lock);
         return false;
@@ -3023,8 +3049,33 @@ bool ps5_guest_memory_shutdown(void) {
 #ifdef YATMB_PS5
 // Stall watch (vk_backend.c): 1 when another thread holds vm_lock right now.
 int ps5_vm_lock_busy(void) {
-    if (pthread_mutex_trylock(&vm_lock)) return 1;
+    if (pthread_mutex_trylock(&vm_lock)) return 1;  /* probe */
     pthread_mutex_unlock(&vm_lock);
     return 0;
+}
+#endif
+
+#ifdef YATMB_PS5
+void ps5_vm_lock_holder(int *line, uint32_t *tid, uintptr_t *caller, uintptr_t *change_ra, int *change_act) {
+    *line = vm_lock_line, *tid = vm_lock_tid, *caller = vm_lock_caller;
+    *change_ra = __atomic_load_n(&vm_holder_ra, __ATOMIC_RELAXED), *change_act = __atomic_load_n(&vm_holder_act, __ATOMIC_RELAXED);
+}
+#endif
+
+#ifdef YATMB_PS5
+void ps5_vm_change_progress(uint64_t *addr, uint64_t *bytes, uint64_t *at, uint64_t *iters, int *stage) {
+    *addr = chg_cur_addr, *bytes = chg_cur_bytes, *at = chg_cur_at, *iters = chg_cur_iters, *stage = chg_cur_stage;
+}
+#endif
+
+#ifdef YATMB_PS5
+// Stall watch: the unit holding address, its lock state and owner (no locks taken).
+int ps5_vm_unit_owner(uint64_t address, uint32_t *owner) {
+    VmRange *range = *range_slot(address);
+    if (!range || address < range->base || address >= range->end) return -1;
+    Ps5MixedBlock *u = find_unit_lockfree(range, address);
+    if (!u) return -2;
+    *owner = u->owner_tid;
+    return u->lock != 0;
 }
 #endif

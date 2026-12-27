@@ -2546,6 +2546,7 @@ void kern_fiber_current(Cpu *c) {
     c->x[0] = t && t->fiber ? t->fiber->addr : 0;
 }
 
+int kern_dump_shallow;   // PS5 stall watch: registers only, no guest stack reads (they can need vm_lock)
 void kern_dump_threads(void) {
     struct Snap {
         uint32_t handle, tid, waker;
@@ -2587,7 +2588,7 @@ void kern_dump_threads(void) {
                (unsigned long long)s->wkey, (unsigned long long)s->wobj, s->waker, s->is_main, s->is_render,
                s->is_self, s->tid, ldr_describe(s->entry, ent, sizeof ent));
         if (!s->is_self && s->cur) {
-            if (s->cur_core < 0 || s->wkind != W_NONE || s->host_depth > 0) {
+            if ((s->cur_core < 0 || s->wkind != W_NONE || s->host_depth > 0) && !kern_dump_shallow) {
                 kern_backtrace(s->cur);
             } else {
                 rt_log("  running pc %s lr %s", ldr_describe(s->cur->pc, dpc, sizeof dpc),

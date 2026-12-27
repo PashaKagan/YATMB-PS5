@@ -13,6 +13,7 @@ typedef struct {
     uint8_t pages[PS5_MEM_UNIT / PS5_GUEST_PAGE];
     unsigned live_pages;
     volatile int lock;   // per-unit spinlock; never take vm_lock while holding this
+    volatile uint32_t owner_tid;   // YATMB PS5 stall watch: the thread holding lock
     uint32_t nz_freeze;  // plat_mem_reclaim_zeros: the freeze (mem_frozen's number) in which it found this unit not
                          // all zero; 0 none. Read-only for that whole freeze, so no need to scan it again.
     // MKW_PACK (ps5_guest_memory.c, plat_mem_pack): the unit's bytes compressed while its backing is released (the

@@ -869,8 +869,26 @@ static void ps5_stall_watch(void *arg) {
         rt_log("ps5 stall watch: no GPU submission for %llu s at submission %llu", (unsigned long long)still, (unsigned long long)f);
         { extern int ps5_vm_lock_busy(void); int busy = 0;
           for (int k = 0; k < 20; k++) busy += ps5_vm_lock_busy(), plat_sleep_ms(50);
-          rt_log("ps5 stall watch: guest memory lock held in %d of 20 samples", busy); }
+          rt_log("ps5 stall watch: guest memory lock held in %d of 20 samples", busy);
+          extern void ps5_vm_lock_holder(int *, uint32_t *, uintptr_t *, uintptr_t *, int *);
+          int line, act; uint32_t tid; uintptr_t caller, cra;
+          ps5_vm_lock_holder(&line, &tid, &caller, &cra, &act);
+          rt_log("ps5 stall watch: last vm_lock taker ps5_guest_memory.c:%d thread %u caller %#llx; change caller %#llx action %d;"
+                 " anchor ps5_vm_lock_holder=%p", line, tid, (unsigned long long)caller, (unsigned long long)cra, act,
+                 (void *)ps5_vm_lock_holder);
+          extern void ps5_vm_change_progress(uint64_t *, uint64_t *, uint64_t *, uint64_t *, int *);
+          for (int k = 0; k < 2; k++) {
+              uint64_t a, b, at, it; int st;
+              ps5_vm_change_progress(&a, &b, &at, &it, &st);
+              extern int ps5_vm_unit_owner(uint64_t, uint32_t *);
+              uint32_t own = 0;
+              int locked = ps5_vm_unit_owner(at, &own);
+              rt_log("ps5 stall watch: change %#llx+%#llx at %#llx stage %d iterations %llu; its unit locked=%d by thread %u",
+                     (unsigned long long)a, (unsigned long long)b, (unsigned long long)at, st, (unsigned long long)it, locked, own);
+              plat_sleep_ms(1000);
+          } }
         vk_diag_report();
+        { extern int kern_dump_shallow; kern_dump_shallow = 1; }
         kern_dump_threads();
     }
 

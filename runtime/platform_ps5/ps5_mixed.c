@@ -1,5 +1,6 @@
 // Logical guest pages inside a single owned PS5 direct-memory unit.
 #include "ps5_mixed.h"
+#include <ps5platform/kernel.h>
 
 #include <string.h>
 
@@ -21,6 +22,27 @@ static Ps5MemProt native_mode(const Ps5MixedBlock *block, size_t page, Ps5GuestP
         if (p == PS5_GUEST_READ) any_read = true;
     }
     return any_rw ? PS5_MEM_RW : any_read ? PS5_MEM_READ : PS5_MEM_NONE;
+}
+
+
+// Zero a newly committed guest page. The native page can still be read-only here (a write watch or a frozen region keeps
+// it so), and a plain memset then faults with this unit's spinlock held: the fault handler spins on that same lock
+// (YATMB on PS5, 27/12/2026: the game froze on its first AllocateMemoryPages after the title screen). Under the unit's
+// lock, open the one native page, zero, and put its protection back exactly as it was.
+static void zero_guest_page(uintptr_t p) {
+#ifdef YATMB_PS5
+    void *s = NULL, *e = NULL;
+    uint32_t prot = 0;
+    if (!sceKernelQueryMemoryProtection((void *)p, &s, &e, &prot) && !(prot & PS5_KERNEL_PROT_CPU_WRITE)) {
+        uintptr_t np = p & ~(uintptr_t)(PS5_MEM_PAGE - 1);
+        if (!sceKernelMprotect((void *)np, PS5_MEM_PAGE, (int)(prot | PS5_KERNEL_PROT_CPU_READ | PS5_KERNEL_PROT_CPU_WRITE))) {
+            memset((void *)p, 0, PS5_GUEST_PAGE);
+            sceKernelMprotect((void *)np, PS5_MEM_PAGE, (int)prot);
+            return;
+        }
+    }
+#endif
+    memset((void *)p, 0, PS5_GUEST_PAGE);
 }
 
 static int change_native(Ps5MixedBlock *block, size_t page, Ps5GuestPage next) {
@@ -58,7 +80,7 @@ int ps5_mixed_commit(Ps5MixedBlock *block, size_t offset) {
     int result = block->live_pages ? change_native(block, page, PS5_GUEST_RW) : first_commit(block, offset);
     if (result) return result;
     if (block->live_pages)
-        memset((void *)(block->backing.address + offset), 0, PS5_GUEST_PAGE);
+        zero_guest_page(block->backing.address + offset);
     block->pages[page] = PS5_GUEST_RW;
     ++block->live_pages;
     return 0;
@@ -71,7 +93,7 @@ int ps5_mixed_commit_lazy(Ps5MixedBlock *block, size_t offset) {
     if (block->backing.committed) {
         int result = change_native(block, page, PS5_GUEST_RW);
         if (result) return result;
-        memset((void *)(block->backing.address + offset), 0, PS5_GUEST_PAGE);
+        zero_guest_page(block->backing.address + offset);
     } else if (block->backing.allocated || block->backing.relocated) {
         return PS5_MEM_BAD_REQUEST;
     }
