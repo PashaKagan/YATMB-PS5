@@ -1534,6 +1534,22 @@ typedef struct { int64_t phys; size_t len; } Ps5HostChunk;
 typedef struct { size_t n; Ps5HostChunk c[]; } Ps5HostScatter;
 #endif
 
+// Direct memory for a caller that maps it itself (aot_glibc_shim.c's reservations): from the top, as the host maps.
+int ps5_mem_dmem_take(size_t bytes, int64_t *physical) {
+#ifdef __PROSPERO__
+    return alloc_dmem_high(bytes, PS5_MEM_UNIT, physical);
+#else
+    (void)bytes; *physical = -1; return -1;
+#endif
+}
+void ps5_mem_dmem_give(int64_t physical, size_t bytes) {
+#ifdef __PROSPERO__
+    if (!sceKernelReleaseDirectMemory(physical, bytes)) dmem_high_note_free(physical);
+#else
+    (void)physical; (void)bytes;
+#endif
+}
+
 void *ps5_mem_map_host(size_t bytes, size_t align, int64_t *physical) {
     if (!bytes || bytes % PS5_MEM_UNIT || !align || align % PS5_MEM_UNIT) return NULL;
 #ifdef __PROSPERO__

@@ -1,0 +1,7 @@
+pic0.dds
+recomp-rs/target/
+xlate-rs/target/
+xlate_lib/bin/
+xlate_lib/obj/
+xlate_lib/out/
+__pycache__/

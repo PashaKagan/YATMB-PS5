@@ -44,7 +44,7 @@ def platform_syms():
     out = run(["llvm-nm", "-g", "--defined-only", B / "lib/libps5platform.a"])
     return {l.split()[-1] for l in out.splitlines() if len(l.split()) == 3}
 
-def link(objs, work: Path, out_dir: Path, title_id: str, title_name: str, dep_libs=(), extra_wrap=(), extra_defsym=()):
+def link(objs, work: Path, out_dir: Path, title_id: str, title_name: str, dep_libs=(), extra_wrap=(), extra_defsym=(), linker_script=None):
     work.mkdir(parents=True, exist_ok=True); out_dir.mkdir(parents=True, exist_ok=True)
     combined = work / "combined.o"
     keep = [a for w in extra_wrap for a in ("-u", f"__wrap_{w}")]
@@ -55,7 +55,7 @@ def link(objs, work: Path, out_dir: Path, title_id: str, title_name: str, dep_li
     local_map.write_text("{\n    local:\n" + "".join(f"        {n};\n" for n in defs) + "};\n")
     agc = [B / "lib/libSceAgc.so", B / "lib/libSceAgcDriver.so"]
     flags = ["-m", "elf_x86_64", "-pie", "-z", "max-page-size=0x4000", "--hash-style=gnu",
-             "-T", B / "ld/ps5-pie-unwind.ld", "-L", B / "ld", "--eh-frame-hdr",
+             "-T", linker_script or B / "ld/ps5-pie-unwind.ld", "-L", B / "ld", "--eh-frame-hdr",
              *(f"--wrap={n}" for n in (*WRAP_SYMS, *extra_wrap)), *(f"--defsym={n}=ps5_{n}" for n in defs), *(f"--defsym={a}={b}" for a, b in extra_defsym),
              "--version-script", local_map, "--version-script", B / "ld/app-symbols.map", "--exclude-libs=ALL", "-e", "_start"]
     sos = sorted((B / "sdk_lib").glob("*.so"))
@@ -80,6 +80,8 @@ def link(objs, work: Path, out_dir: Path, title_id: str, title_name: str, dep_li
     (sys_dir / "param.json").write_text(json.dumps(p, indent=2))
     icon = Path(__file__).with_name("icon0.png")
     shutil.copy2(icon if icon.is_file() else B / "sce_sys/icon0.png", sys_dir / "icon0.png")
+    pic = Path(__file__).with_name("pic0.png")   # the dashboard backdrop when the title is selected
+    if pic.is_file(): shutil.copy2(pic, sys_dir / "pic0.png")
     mod = out_dir / "sce_module"; mod.mkdir(exist_ok=True)
     shutil.copy2(B / "sce_module/libc.prx", mod / "libc.prx")
     return out_dir / "eboot.bin"

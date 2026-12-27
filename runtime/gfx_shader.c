@@ -348,10 +348,18 @@ static int hex32(const char *h, uint8_t out[32]) {        // 64 hex digits, then
 
 // TOTK_XLATE_ID (64 hex digits, or any other text, which is hashed), else <translator>.id next to the exe
 // (tools/build_xlate.py), else the sha256 of the exe.
+#if defined(YATMB_PS5)
+int ps5_xlate_available(void);
+#endif
 static void xlate_identity(void) {
     char text[256] = "";
     const char *how = "TOTK_XLATE_ID";
     const char *id_env = cfg_get("MKW_XLATE_ID") ? cfg_get("MKW_XLATE_ID") : (cfg_get("DKB_XLATE_ID") ? cfg_get("DKB_XLATE_ID") : cfg_get("TOTK_XLATE_ID"));
+#if defined(YATMB_PS5)
+    // the title's own translator, when no PC shader cache names one: its identity text (platform_ps5/xlate_inproc.c)
+    const char *ps5_xlate_identity(void);
+    if (!(id_env && *id_env) && ps5_xlate_available()) id_env = ps5_xlate_identity(), how = "the title's translator";
+#endif
     if (id_env && *id_env && strlen(id_env) < sizeof text) {
         strcpy(text, id_env);
         if (!hex32(text, xlate_id)) rt_sha256(text, strlen(text), xlate_id);
@@ -481,8 +489,18 @@ void gfx_shader_print_host(void) {
 
 // ---- the translator children
 
+#if defined(YATMB_PS5)
+// The PS5 title has the translator linked in (platform_ps5/xlate_inproc.c): a "child" is a marker, a request is a call.
+int ps5_xlate_available(void);
+int ps5_xlate_call(const char *line, char *reply, int cap);
+static char ps5_inproc_child;
+#define IS_INPROC(c) ((void *)(c) == (void *)&ps5_inproc_child)
+#else
+#define IS_INPROC(c) 0
+#endif
+
 static void child_stop(Svc *v) {
-    plat_child_stop(v->child);
+    if (!IS_INPROC(v->child)) plat_child_stop(v->child);
     v->child = NULL;
     v->in_len = 0;
 }
@@ -501,6 +519,14 @@ static void init_shadow_ref(void *arg) {
 
 static int child_start(Svc *v) {
     paths();
+#if defined(YATMB_PS5)
+    if (ps5_xlate_available()) {
+        plat_once(&shadow_ref_once, init_shadow_ref, NULL);
+        v->child = (void *)&ps5_inproc_child;
+        v->in_len = 0;
+        return 1;
+    }
+#endif
     if (!xlate_exe[0] || !file_exists(xlate_exe)) {
         rt_log("gfx_shader: translator not found (%s); set NS2_XLATE", xlate_exe[0] ? xlate_exe : "<none>");
         return 0;
@@ -520,6 +546,9 @@ static int child_start(Svc *v) {
 static int child_exchange_raw(Svc *v, const char *line, char *reply, size_t reply_size) {
     if (!v->child && !child_start(v)) return 0;
     plat_inc64(&n_requests);
+#if defined(YATMB_PS5)
+    if (IS_INPROC(v->child)) { ps5_xlate_call(line, reply, (int)reply_size); return 1; }
+#endif
     size_t n = strlen(line);
     if (!plat_child_write(v->child, line, n)) return 0;
     if (!plat_child_write(v->child, "\n", 1)) return 0;

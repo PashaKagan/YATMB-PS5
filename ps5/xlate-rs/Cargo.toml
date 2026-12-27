@@ -1,0 +1,19 @@
+[package]
+name = "st-xlate-ps5"
+version = "0.3.0"
+edition = "2021"
+license = "MIT"
+description = "st-sm86-spirv (the ns2_xlate --serve protocol in Rust) as a call, for the PS5 title"
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+st-sm86-spirv = { path = "../../crates/st-sm86-spirv" }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+panic = "abort"
+
+[workspace]

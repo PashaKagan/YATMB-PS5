@@ -580,6 +580,9 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
     plat_crash_hook(crash_handler);
+#if defined(__PROSPERO__)
+    { extern void ps5_xlate_selftest_start(void); ps5_xlate_selftest_start(); }   // XLATE_SELFTEST=1: the in-title translator
+#endif
     parse_trace();
     prof_start();
     // Timed guest waits (kernel.c block_inner) sleep in whole milliseconds; at the default 15.6 ms tick a 1 ms wait

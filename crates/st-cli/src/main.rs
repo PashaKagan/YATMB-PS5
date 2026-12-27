@@ -1,5 +1,5 @@
-mod build;
-mod mkw;
+pub(crate) mod build;
+pub(crate) mod mkw;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -225,6 +225,9 @@ enum Cmd {
         /// Override port version string
         #[arg(long)]
         port_version: Option<String>,
+    /// Only romfs-index.bin, romfs_config.h and modules.c: no compile or link (the PS5 builder does those)
+        #[arg(long)]
+        glue_only: bool,
     },
     /// Scan RomFS (packed/loose/zip/UE5/BFSHA) and optional ExeFS for Switch 2 shaders
     ScanShaders {
@@ -390,7 +393,16 @@ enum Cmd {
 }
 
 fn run() -> Result<ExitCode> {
-    let cli = Cli::parse();
+    run_args(std::env::args_os())
+}
+
+/// The command line as arguments (argv[0] first): the PS5 builder title calls this in process (ps5/recomp-rs).
+pub fn run_args<I, T>(args: I) -> Result<ExitCode>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<std::ffi::OsString> + Clone,
+{
+    let cli = Cli::try_parse_from(args).map_err(|e| anyhow::anyhow!("{e}"))?;
     match cli.cmd {
         Cmd::InspectNup { nup, json } => {
             let info = inspect_nup(&nup)?;
@@ -669,6 +681,7 @@ fn run() -> Result<ExitCode> {
             modules,
             jobs,
             port_version,
+            glue_only,
         } => {
             let cfg = build::BuildConfig {
                 gen_dir,
@@ -693,6 +706,7 @@ fn run() -> Result<ExitCode> {
                 }),
                 jobs,
                 port_version,
+                glue_only,
             };
             let exe = build::run_build(&cfg)?;
             println!("Built {}", exe.display());
@@ -996,6 +1010,7 @@ fn run() -> Result<ExitCode> {
     }
 }
 
+#[allow(dead_code)]
 fn main() -> ExitCode {
     match run() {
         Ok(code) => code,

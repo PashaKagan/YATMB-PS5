@@ -37,6 +37,8 @@ pub struct BuildConfig {
     pub modules: Option<Vec<String>>,
     pub jobs: usize,
     pub port_version: Option<String>,
+    /// Stop after romfs-index.bin, romfs_config.h and modules.c (the PS5 builder compiles and links itself).
+    pub glue_only: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -496,6 +498,9 @@ pub fn run_build(cfg: &BuildConfig) -> Result<PathBuf> {
     let modules_c = cfg.out_dir.join("modules.c");
     let modules_text = generate_modules_c(&layout, &linked, &manifest, cfg)?;
     write_if_changed(&modules_c, &modules_text)?;
+    if cfg.glue_only {
+        return Ok(modules_c);
+    }
 
     // 4. Collect chunk C files for each linked module
     let mut gen_files: Vec<(String, PathBuf)> = Vec::new();

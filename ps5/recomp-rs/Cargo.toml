@@ -1,0 +1,20 @@
+[package]
+name = "st-recomp-ps5"
+version = "0.3.0"
+edition = "2021"
+license = "MIT"
+description = "st-recomp linked into the PS5 builder title: lift, NUP extraction, RomFS index, shader translation in process"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+st-cli = { path = "../../crates/st-cli" }
+st-lifter = { path = "../../crates/st-lifter" }
+st-sm86-spirv = { path = "../../crates/st-sm86-spirv" }
+
+[profile.release]
+opt-level = 3
+panic = "abort"
+
+[workspace]

@@ -1068,8 +1068,17 @@ where
     unreachable!()
 }
 
+/// Where generated files go instead of the disk when set (the PS5 builder hands each chunk straight to its compiler):
+/// called with the path and the text; true when it took the file, false to write it as usual.
+pub static OUTPUT_SINK: std::sync::OnceLock<Box<dyn Fn(&Path, &str) -> bool + Send + Sync>> = std::sync::OnceLock::new();
+
 /// Atomic write-if-changed matching `recomp/gen.py::write_if_changed`.
 pub fn write_if_changed(path: &Path, text: &str) -> Result<bool> {
+    if let Some(sink) = OUTPUT_SINK.get()
+        && sink(path, text)
+    {
+        return Ok(true);
+    }
     let data = text.as_bytes();
     if let Ok(meta) = fs::metadata(path)
         && meta.len() == data.len() as u64
@@ -1311,7 +1320,13 @@ pub fn run_lift(cfg: &LiftConfig) -> Result<LiftReport> {
     let mut table = if let Some(ref p) = cfg.patches {
         patches::load(p, &mods)?
     } else {
-        PatchTable::default()
+        // no patch file: the page still sits after main, as recomp/gen.py places it (ov_zstd.c keeps its host words
+        // there whatever the patch count)
+        let mut t = PatchTable::default();
+        if let Some(m) = mods.iter().find(|m| m.name == "main") {
+            t.page = (m.base + m.size + patches::PAGE - 1) & !(patches::PAGE - 1);
+        }
+        t
     };
     let mut bases: HashMap<String, u64> = mods.iter().map(|m| (m.name.clone(), m.base)).collect();
     for n in &nros {

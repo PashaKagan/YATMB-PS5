@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+name = "st_cli"
+path = "src/lib.rs"
+
 [[bin]]
 name = "st-recomp"
 path = "src/main.rs"
