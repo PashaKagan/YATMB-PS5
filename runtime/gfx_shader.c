@@ -1435,6 +1435,28 @@ static int use_preload_file(const char *name, void *ctx) {
     return 1;
 }
 
+
+// Many small reads of one pack, in index order (the data follows the same (kind, name) order), through a 1 MiB window:
+// on the PS5 each pread costs ~0.8 ms with no OS file cache to speak of, so 84505 20-byte reads took 65 s, not 0.3.
+typedef struct { uint8_t *buf; uint64_t base; uint32_t len; } PackWindow;
+static int pack_window_read(const ShaderPack *pk, PackWindow *w, uint64_t offset, void *out, uint32_t n) {
+    enum { WIN = 1u << 20 };
+    if (n > WIN || !pk->file) return pack_read_at_from(pk, offset, out, n);
+    if (!w->buf && !(w->buf = malloc(WIN))) return pack_read_at_from(pk, offset, out, n);
+    if (offset < w->base || offset + n > w->base + w->len) {
+        int64_t got = plat_file_pread(pk->file, w->buf, WIN, offset);
+        if (got < (int64_t)n) { w->len = 0; return pack_read_at_from(pk, offset, out, n); }
+        w->base = offset, w->len = (uint32_t)got;
+    }
+    memcpy(out, w->buf + (offset - w->base), n);
+    return 1;
+}
+
+static const ShaderPack *g_sort_pack;
+static int by_offset(const void *a, const void *b) {
+    uint64_t x = g_sort_pack->ix[*(const uint32_t *)a].offset, y = g_sort_pack->ix[*(const uint32_t *)b].offset;
+    return x < y ? -1 : x > y;
+}
 static void use_preload(void *arg) {
     (void)arg;
     plat_thread_priority(PLAT_PRIO_BELOW_NORMAL);
@@ -1457,11 +1479,20 @@ static void use_preload(void *arg) {
         }
     }
     plat_mutex_unlock_shared(&user_pack_lock);
-    for (uint32_t i = 0; i < base_pack.n; i++) {   // the packed masks; the loose files below add the masks found since
+    PackWindow win = {0};
+    // Visit the masks in file order (the index is in name order, the data scattered over the whole pack).
+    uint32_t *order = malloc((size_t)base_pack.n * sizeof *order), nord = 0;
+    if (order) {
+        for (uint32_t i = 0; i < base_pack.n; i++) if (base_pack.ix[i].kind == PACK_USE) order[nord++] = i;
+        g_sort_pack = &base_pack;
+        qsort(order, nord, sizeof *order, by_offset);
+    }
+    for (uint32_t oi = 0; oi < (order ? nord : base_pack.n); oi++) {   // the packed masks; the loose files below add the masks found since
+        uint32_t i = order ? order[oi] : oi;
         uint32_t u[5];
         UseFile **slot, *x;
         if (base_pack.ix[i].kind != PACK_USE) continue;
-        if (base_pack.ix[i].size != sizeof u || !pack_read_at_from(&base_pack, base_pack.ix[i].offset, u, sizeof u) ||
+        if (base_pack.ix[i].size != sizeof u || !pack_window_read(&base_pack, &win, base_pack.ix[i].offset, u, sizeof u) ||
             u[0] != USE_MAGIC || u[1] != USE_VERSION) {
             bad++;
             continue;
@@ -1472,6 +1503,7 @@ static void use_preload(void *arg) {
             *slot = x, n++;
         }
     }
+    free(win.buf), free(order);
     UsePreload st = {0};
     plat_file_list(cache_dir, ".use", use_preload_file, &st);
     n += st.n, bad += st.bad;
