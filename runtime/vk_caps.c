@@ -108,6 +108,11 @@ void vk_caps_init(VkCtx *c) {
     static const VkShaderStageFlags stage[3] = {VK_SHADER_STAGE_VERTEX_BIT, VK_SHADER_STAGE_FRAGMENT_BIT, VK_SHADER_STAGE_COMPUTE_BIT};
     uint32_t told[3];
     for (int i = 0; i < 3; i++) told[i] = vk_caps.sg_pin_stages & stage[i] ? want : sg.subgroupSize;
+#if defined(__PROSPERO__)
+    // RADV runs vertex/geometry work as wave32 on RDNA2 (the API's 64 is the compute default); say so, which also matches
+    // the PC-built shader caches' keys (sg=32,32,32).
+    for (int i = 0; i < 3; i++) told[i] = want;
+#endif
     // Gathers (TLD4) pick their four texels with Maxwell's rounding; AMD and Intel round a coordinate that sits between
     // two texels the other way, which draws dark lines along object edges in shadow-map filtering (docs/maxwell.md 2.10;
     // BotW and TotK on AMD). The translator biases gather coordinates by the host's sub-texel precision; NVIDIA rounds
@@ -115,6 +120,9 @@ void vk_caps_init(VkCtx *c) {
     uint32_t gather = env_u32("TOTK_GATHER_BIAS", c->props.vendorID == 0x10de ? 0 : l->subTexelPrecisionBits);
     gfx_shader_set_host(vk_caps.float64, vk_caps.sbuf_align, told, gather);
     uint32_t geometry_told = vk_caps.sg_pin_stages & VK_SHADER_STAGE_GEOMETRY_BIT ? want : sg.subgroupSize;
+#if defined(__PROSPERO__)
+    geometry_told = want;   // RADV's NGG geometry runs wave32 on RDNA2; matches the PC caches' keys
+#endif
     gfx_shader_set_geometry_host(geometry_told);
     if (gather) rt_log("vk caps: gather coordinates biased for %u sub-texel bits (TOTK_GATHER_BIAS)", gather);
 
