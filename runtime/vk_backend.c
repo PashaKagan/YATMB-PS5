@@ -857,16 +857,16 @@ static void ps5_stall_watch(void *arg) {
     int dumped = 0;
     for (;;) {
         plat_sleep_ms(1000);
-        uint64_t f = __atomic_load_n(&game_frames, __ATOMIC_RELAXED);
+        uint64_t f = vk_sync_fence_done();   // submissions done: game_frames only counts with the async replay
         static unsigned tick;
         if (++tick % 15 == 0)
-            rt_log("ps5 heartbeat: game frames %llu, presents %llu/%llu, replay %llu/%llu, sync %llu/%llu", (unsigned long long)f,
+            rt_log("ps5 heartbeat: game frames %llu, presents %llu/%llu, replay %llu/%llu, sync %llu/%llu", (unsigned long long)game_frames,
                    (unsigned long long)r_presents_done, (unsigned long long)r_presents_queued, (unsigned long long)r_items_done,
                    (unsigned long long)r_items_queued, (unsigned long long)vk_sync_fence_done(), (unsigned long long)vk_sync_issued());
         if (f != last) { last = f; still = 0; dumped = 0; continue; }
-        if (dumped || ++still < (f ? 8u : 90u)) continue;
+        if (dumped || ++still < (f ? 8u : 60u)) continue;
         dumped = 1;
-        rt_log("ps5 stall watch: no frame for %llu s at frame %llu", (unsigned long long)still, (unsigned long long)f);
+        rt_log("ps5 stall watch: no GPU submission for %llu s at submission %llu", (unsigned long long)still, (unsigned long long)f);
         { extern int ps5_vm_lock_busy(void); int busy = 0;
           for (int k = 0; k < 20; k++) busy += ps5_vm_lock_busy(), plat_sleep_ms(50);
           rt_log("ps5 stall watch: guest memory lock held in %d of 20 samples", busy); }
