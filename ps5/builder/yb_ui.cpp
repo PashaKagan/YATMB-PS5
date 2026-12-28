@@ -90,14 +90,14 @@ const char *const ROOTS[] = {"/data", "/mnt/usb0", "/mnt/usb1", "/mnt/usb2", "/m
 // eboot.bin ~560 MB written beside the old one, the ExeFS ~70 MB, the lifter's headers, the work folder
 const uint64_t SPACE_NEEDED = 1536ull << 20;
 
-// The steps in order with their time on a console (estimates until a console build is timed): what is left is the
+// The steps in order with their time on a console (the first full build, 2026-12-28: 1768 s, 8 threads): what is left is the
 // rest of this step plus the typical time of each later one.
 struct StepTime {
     const char *step;
     double seconds;
 };
 const StepTime STEPS[] = {
-    {YB_STEP_EXEFS, 20}, {YB_STEP_COMPILE, 1500}, {YB_STEP_GLUE, 60}, {YB_STEP_LINK, 150}, {YB_STEP_INSTALL, 30},
+    {YB_STEP_EXEFS, 20}, {YB_STEP_COMPILE, 1750}, {YB_STEP_GLUE, 5}, {YB_STEP_LINK, 15}, {YB_STEP_INSTALL, 10},
 };
 const int NSTEPS = (int)(sizeof STEPS / sizeof *STEPS);
 
