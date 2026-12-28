@@ -14,6 +14,39 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 
+LEGAL = """Yoshi and the Mysterious Book - PS5 (PPSA99260), release {version}
+https://github.com/PashaKagan/YATMB-PS5
+
+No game code, shaders or assets are in this release. The game is built on the console from the player's own dump.
+
+This release is free software under the GNU General Public License, version 3 or later (LICENSE.txt). Its PS5 titles
+link the PS5 payload SDK fork's platform layer (GPL-3.0-or-later), so the release files are GPL-3.0-or-later as a
+whole. The complete corresponding source of every part:
+
+  The port, its runtime, recompiler, builder and scripts   https://github.com/PashaKagan/YATMB-PS5 (tag v{version})
+  Upstream YATMB (GPL-3.0-or-later)                        https://github.com/STS78721/YATMB
+  Pit Stop: PS5 platform layer, ps5-bundle, ps5link,       https://github.com/exploitizm/mkw-pit-stop
+    builder kit (MIT; its releases carry the complete         (release 0.5.0: source/*.tar.gz, source/SOURCES.txt)
+    source of the bundle's GPL and MIT parts)
+  PS5_PayloadSDK / PS5_Vulkan (GPL-3.0-or-later)           https://github.com/mihawk-99/PS5_PayloadSDK
+                                                           https://github.com/mihawk-99/PS5_Vulkan
+  PS5_Mesa (RADV for the PS5, MIT)                         https://github.com/mihawk-99/PS5_Mesa
+  PS5_VulkanTemplate (MIT)                                 https://github.com/mihawk-99/PS5_VulkanTemplate
+  totk-ps5-recomp (heap guard)                             https://github.com/Cloudiny/totk-ps5-recomp
+  LLVM 21.1.8 (Apache-2.0 WITH LLVM-exception), with       https://github.com/llvm/llvm-project (llvmorg-21.1.8)
+    Pit Stop's patches (ps5/patches in the port's repo)
+  Dear ImGui (MIT)                                         https://github.com/ocornut/imgui
+  OpenH264 (BSD-2-Clause)                                  https://github.com/cisco/openh264
+  libopus, libvpx, zstd (BSD)                              https://opus-codec.org, https://chromium.googlesource.com/webm/libvpx,
+                                                           https://github.com/facebook/zstd
+  Roboto (Apache-2.0)                                      builder/LICENSE-Roboto.txt
+
+Yoshi and the Mysterious Book and Yoshi are trademarks of Nintendo. PlayStation and PS5 are trademarks of Sony
+Interactive Entertainment Inc. This is an unofficial, non-commercial fan project, not affiliated with or endorsed by
+Nintendo, Sony Interactive Entertainment or any game publisher.
+"""
+
+
 def content_version(v: str) -> str:
     """0.7.0 -> 00.700.000: the PlayStation XX.YYY.ZZZ form, ordered as the version is."""
     m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", v)
@@ -36,6 +69,8 @@ def main():
                                                                  "*.nup", "game.bin", "builder.bin"))
     param["contentVersion"] = content_version(a.version)
     (stage / "sce_sys/param.json").write_text(json.dumps(param, indent=2))
+    (stage / "LEGAL.txt").write_text(LEGAL.format(version=a.version))
+    shutil.copy2(ROOT / "LICENSE", stage / "LICENSE.txt")
     for need in ("eboot.bin", "sce_sys/param.json", "sce_sys/icon0.png", "builder/kit/expected.json"):
         if not (stage / need).is_file():
             sys.exit(f"{need} is missing from {a.src}")

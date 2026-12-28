@@ -1,18 +1,22 @@
 {
-  "_comment": "Draft RecompStore catalog entry for this port (field names as RecompStore's store_catalog.cpp reads them). The store's admin publishes listings; send these values through recompstore.com/submit. OWNER = the GitHub account the release is published from.",
+  "_comment": "RecompStore catalog entry for this port (field names as RecompStore's store_catalog.cpp reads them). The store's admin publishes listings: send these values through recompstore.com/submit.",
   "id": "yatmb",
   "name": "Yoshi and the Mysterious Book",
   "kind": "community",
   "console": "switch2",
-  "author": "OWNER (PS5 port), STS78721 (YATMB)",
+  "author": "Pasha Kagan (PS5 port), STS78721 (YATMB)",
   "blurb": "Native PS5 port of the YATMB recompilation. Built on your PS5 from your own dump.",
   "description": "A native PS5 port of YATMB, the static recompilation of Yoshi and the Mysterious Book. The title builds the game on the console from your own .nup dump (base game with update 1.0.2): pick the file, confirm, and it lifts, compiles, links and installs the game in about half an hour, with no PC. Hold L1 + R1 while the game starts to bring the builder back for a rebuild.",
   "needs": "Your own dump of Yoshi and the Mysterious Book as one .nup with update 1.0.2 merged, about 1.5 GB free for the build.",
   "credits": "YATMB (STS78721) and its lineage; Pit Stop (exploitizm/mkw-pit-stop): the PS5 platform layer, the builder kit and the on-console build design; totk-ps5-recomp (Cloudiny): the RADV heap guard; LLVM; Dear ImGui; OpenH264.",
-  "version": "0.7.0",
-  "source": { "type": "github", "repo": "OWNER/YATMB", "asset": "PPSA99260.zip" },
-  "icon": "https://raw.githubusercontent.com/OWNER/YATMB/ps5-port/ps5/icon0.png",
-  "hero": "https://raw.githubusercontent.com/OWNER/YATMB/ps5-port/ps5/pic0.png",
+  "version": "0.7.1",
+  "source": {
+    "type": "github",
+    "repo": "PashaKagan/YATMB-PS5",
+    "asset": "PPSA99260.zip"
+  },
+  "icon": "https://raw.githubusercontent.com/PashaKagan/YATMB-PS5/main/ps5/icon0.png",
+  "hero": "https://raw.githubusercontent.com/PashaKagan/YATMB-PS5/main/ps5/pic0.png",
   "setup": {
     "slots": [
       {

@@ -1,181 +1,210 @@
 <div align="center">
 
-<img src="runtime/yatmb.png" width="128" alt="SteelTemple YATMB icon">
+<img src="ps5/icon0.png" width="128" alt="Yoshi and the Mysterious Book PS5 icon">
 
-# 📖 SteelTemple YATMB
+# Yoshi and the Mysterious Book - PS5
 
-### Yoshi and the Mysterious Book, running natively on Windows PC, Linux & Steam Deck
+### A native PlayStation 5 port of SteelTemple YATMB, built on your PS5 from your own dump
 
-*A 100% Pure-Rust static recompilation of the Nintendo Switch 2 game, not an emulator.*
+*A homebrew port for jailbroken PS5 consoles. Not an emulator: the game's code is recompiled for the PS5's CPU.*
 
-[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Linux%20%26%20Steam%20Deck-0078D6?style=for-the-badge&logo=linux&logoColor=white)](#-requirements)
-[![Toolchain](https://img.shields.io/badge/toolchain-Pure%20Rust%200.6.7-CE422B?style=for-the-badge&logo=rust&logoColor=white)](#-under-the-hood)
-[![Vulkan](https://img.shields.io/badge/Vulkan-1.3%20%2F%201.4%20Auto-AC162C?style=for-the-badge&logo=vulkan&logoColor=white)](#-under-the-hood)
-[![Game version](https://img.shields.io/badge/game-1.0.2-60E244?style=for-the-badge&labelColor=0C1E12)](#-quick-start)
-[![Release](https://img.shields.io/badge/release-0.6.7-FFE060?style=for-the-badge&labelColor=0C1E12)](https://github.com/STS78721/YATMB/releases/tag/0.6.7)
-[![License](https://img.shields.io/badge/license-GPL--3.0%2B-blue?style=for-the-badge)](#-credits--licence)
+[![Platform](https://img.shields.io/badge/platform-PS5%20(jailbroken)-003791?style=for-the-badge&logo=playstation&logoColor=white)](#what-you-need)
+[![Game version](https://img.shields.io/badge/game-1.0.2-60E244?style=for-the-badge&labelColor=0C1E12)](#what-you-need)
+[![Title ID](https://img.shields.io/badge/title-PPSA99260-FFE060?style=for-the-badge&labelColor=0C1E12)](#install)
+[![Release](https://img.shields.io/badge/release-0.7.1-FFE060?style=for-the-badge&labelColor=0C1E12)](https://github.com/PashaKagan/YATMB-PS5/releases)
+[![License](https://img.shields.io/badge/license-GPL--3.0%2B-blue?style=for-the-badge)](#licences-credits-and-disclaimer)
 
-**[Quick start](#-quick-start)** · **[Upgrading](#-upgrading-from-earlier-versions)** · **[Features](#-highlights)** · **[Status](#-status-067)** · **[How it works](#-under-the-hood)** · **[Changelog](CHANGELOG.md)** · **[Credits](#-credits--licence)**
+**[What you need](#what-you-need)** · **[Install](#install)** · **[Build on the PS5](#build-the-game-on-the-ps5)** · **[Update](#update-and-rebuild)** · **[Known issues](#known-issues)** · **[Troubleshooting](#troubleshooting)** · **[Build from source](#building-from-source)** · **[Credits](#licences-credits-and-disclaimer)**
 
 </div>
 
 ---
 
 > [!IMPORTANT]
-> **No game files are included.** You need your own legally dumped copy of **Yoshi and the Mysterious Book (1.0.2)** (either a `.nup` container or `ExeFS` and `RomFS` dump folders). This repository contains only the recompiler, runtime, launcher, and setup tools.
+> **No game files are included.** You need your own legally dumped copy of **Yoshi and the Mysterious Book**
+> (Nintendo Switch 2) with **update 1.0.2**, as one `.nup` file. This repository and its releases contain only the
+> recompiler, the runtime and the on-console builder.
 
-> [!NOTE]
-> **What's New in `0.6.7`:** Eliminates **remaining `32–150 ms` UE5 Niagara particle & scene-effect pipeline stutters** by routing depth-backed `<= 6`-vertex scene/effect quads to async GPL workers ([#41](https://github.com/STS78721/YATMB/issues/41), [#51](https://github.com/STS78721/YATMB/issues/51)); fixes **`Update & Relink`** resolving external loose `romfs/` folders (`TOTKRFS3`) without re-selecting dumps ([#41](https://github.com/STS78721/YATMB/issues/41)); and guarantees **fast ~1.3 s relinking on every update** regardless of archive timestamps ([#54](https://github.com/STS78721/YATMB/pull/54))!
+> [!WARNING]
+> **Early release.** The whole flow (install, build on the PS5, play) works on the developer's console, but it has
+> been tested on one console so far. See [Known issues](#known-issues) before you start.
 
-> [!TIP]
-> **Clean Zero-Config Defaults:** SteelTemple YATMB launches on a safe, hardware-agnostic baseline (`1920x1080` windowed, Original internal resolution, `16:9 / Fit`, `hud_position = 16:9`, V-Sync `FIFO`, Storybook Meadow `F1` menu, `16x` anisotropic filtering, AMD FSR, Frame Generation Off, Reflex/Anti-Lag 2 Off, Experimental Frame Warp Off, HDR10 Off, Stereoscopic 3D Off, DLSS 5 Off, `memory = auto`, `60 FPS` limit, Auto system language & GPU) with no personal `.ini` settings bundled. Customize resolution up to native `8K (4320p)`, ultrawide `21:9` / `32:9` / `Window`, HDR10, Stereoscopic 3D, DLSS / FSR 4 / FSR 3.1 / XeSS 2 / NIS / MAKO, Frame Generation, themes, and controls anytime in **YATMBLauncher** or in-game (`F1`).
+This is a port of **[SteelTemple YATMB](https://github.com/STS78721/YATMB)**, the static recompilation of *Yoshi and
+the Mysterious Book* for Windows, Linux and Steam Deck, to the PS5. Its PS5 platform layer, builder kit and on-console
+build design come from **[Pit Stop](https://github.com/exploitizm/mkw-pit-stop)**, the PS5 port of mkw-recomp.
 
-## ✨ Highlights
+- **You bring the game.** The title builds the game on the console from your own `.nup`. Nothing of the game is in
+  this repository or its releases.
+- **No PC needed.** The title lifts the game's ARM64 code to C, compiles it with clang and links it with lld, all
+  inside the PS5 title, in about 30 minutes. Later rebuilds reuse what was compiled before.
+- **Not an emulator.** The game's code runs as native x86-64 code on the PS5's Zen 2 CPU. NVN 2, the Switch 2
+  graphics API, runs on Vulkan through Mesa's RADV for the PS5, and the game's shaders are translated to SPIR-V on
+  the console by `st-sm86-spirv`, the same translator as the PC release.
 
-<table>
-<tr>
-<td width="50%" valign="top">
+> Looking for the **PC version** (Windows, Linux, Steam Deck)? That is upstream:
+> [**STS78721/YATMB**](https://github.com/STS78721/YATMB). Its README is kept here as
+> [docs/README-PC.md](docs/README-PC.md).
 
-### 🦀 100% Pure-Rust Toolchain & SM86 SSA Shader Compiler
-Zero Python runtime, zero `.NET` / C# shader translator. All 5 ARM64 modules (`main`, `subsdk0`, `subsdk1`, `subsdk2`, `sdk`) lift natively with **`st-recomp`**, and Ampere (`SM86`) shaders compile directly to optimized Vulkan SPIR-V via **`st-sm86-spirv`** with SSA optimization (`mem2reg`, DCE, CFG folding), NVIDIA `IABS` safety rewrites, and full Wave32 & Wave64 (`subgroupSize = 64`) support for NVIDIA, AMD RADV, and Intel GPUs.
+## What you need
 
-### 🎨 Multi-Vendor Upscaling, Frame Generation & Low Latency
-- **Temporal Super Resolution (UE5 Engine-Native):** **NVIDIA DLSS 4/4.5** (Streamline 2.14.16, Transformer 2 M/L, K & CNN F), **AMD FSR 4 (4.1.2 ML)** & **AMD FSR 3.1 (3.1.6)** across **Windows, Linux & Steam Deck** (FP8 / INT8 / INT8 Lite), and **Intel XeSS 2 (2.0.2)** (Windows Arc XMX + DP4a).
-- **Native HDR10:** The game's own HDR renderer into a 10-bit ST 2084 swapchain, with peak brightness, paper white and interface brightness sliders (F1 → Display).
-- **DLSS 5 Neural Rendering (your own DLL):** Put `nvngx_dlssnr.dll` beside `yatmb.exe`, pick DLSS, FSR 3/4 or XeSS as the upscaler and turn it on in F1 → Graphics. The file is not included. Tested with DLSS; FSR 3/4 and XeSS take the same path but are untested.
-- **Native stereoscopic 3D:** Unreal Engine renders the scene once per eye, for side-by-side, over/under and LeiaSR (Acer SpatialLabs) displays. Depth, convergence, interface depth and eye swap are in F1 → Display and apply at once. LeiaSR uses the display maker's installed runtime, which is not included; the window has to be in front and on the 3D display, otherwise the picture is 2D. DLSS runs per eye; FSR 3/4 and XeSS take the same path but are untested in 3D. Frame generation and frame warp stay off in 3D.
-- **Spatial Scalers & Render Scale:** **AMD FSR 1.0 (EASU + RCAS)** (clean default), **NVIDIA NIS**, **MAKO Spatial Scaler**, and UE5 native render scale (`r.ScreenPercentage`).
-- **Frame Generation (Tier 1 Hybrid UE5 Depth + Motion Vectors):** **NVIDIA DLSS-G / Multi-Frame Generation (`2×/3×/4×/6×`)** on RTX 40/50, **AMD Native Vulkan FSR Frame Generation (`FSR 4.0.2 ML / 3.1.6` with 3-layer HUD protection)**, **Intel XeSS-FG 3.0 (`libxess_fg.dll`)**, and **Universal GPU Compute Optical-Flow FG (`2×/3×/4×`, GPU-timestamp paced)** across all Vulkan GPUs on Windows and Linux / Steam Deck.
-- **Low Latency:** **NVIDIA Reflex (`Off / On / On + Boost`)**, **AMD Anti-Lag 2 (`Off / On`)**, **Intel XeLL (`Off / On`)**, and opt-in **Frame Warp (Reflex 2 — Experimental, Off by default)** working across NVIDIA, AMD, Intel, and Steam Deck.
-
-### ⚡ Vulkan 1.4 Fast-Path, Ultrawide, Direct `.nup` & SSE4.2/AVX2
-- **Vulkan 1.4 Auto-Fallback:** Negotiates `VK_API_VERSION_1_4` (`maintenance5` inline shader modules, `maintenance6`, zero-copy `indexTypeUint8`, guarded `hostImageCopy`) with automatic fallback to Vulkan 1.3 and full ReBAR safety for discrete GPUs.
-- **Native 720p–8K + Ultrawide `21:9` / `32:9` / `16:10` / `Window`:** Switch cleanly between `original`, `720p`–`2160p`, 6K (`6144x3456`), 8K (`7680x4320`), `21:9` (`3440x1440`, `5120x2160`), `32:9` (`3840x1080`, `5120x1440`, `7680x2160`), `16:10` (`1280x800` Steam Deck, `1920x1200`, `2560x1600`), and arbitrary `Window` (Hor+/Vert+ with optional HUD edge docking).
-- **Direct In-Place `.nup` RomFS & Universal CPUs:** Read `.nup` RomFS directly without duplicating ~20 GB on disk; shipped `libyatmbrt.a` targets **`x86-64-v2` (SSE4.2)** (`0` unguarded AVX2/BMI instructions) while local builds auto-select `x86-64-v3` on AVX2+FMA CPUs.
-
-</td>
-<td width="50%" valign="top">
-
-### 📖 Storybook Meadow F1 Menu & Themes
-Press **F1** or **Esc** (or **Back + Y** on a controller) for the native settings overlay in the **Storybook Meadow** theme, with live switching to **Light (White)** and **Dark (Black)** themes, live telemetry (`F10`), hardware-aware options (unsupported vendor features stay hidden), and config saving to `yatmb.ini`.
-
-### 🖥️ Native Setup Wizard, Linux / Steam Deck AppImage & 1-Click Updates
-Install cleanly on Windows with **`SteelTemple-YATMB-0.6.7-Full-Setup-Wizard.exe`** or the portable archive, or run **`SteelTemple-YATMB-0.6.7-x86_64.AppImage`** directly on Linux & Steam Deck (SteamOS 3.x / glibc 2.31+, zero system compilers required). The native Rust **YATMBLauncher** verifies your `1.0.2` `.nup` or dump folders, builds `yatmb` locally with bundled LLVM & Ninja, pre-warms all 84,505 shaders directly in-process into a compact `2.0 GiB` Zstd `TKSPACK2` archive + offline GPU compute driver cache, and checks GitHub Releases for 1-click updates.
-
-### 🕹️ Controllers, 5.1 Surround & 14 Official Locales
-Supports Xbox, DualSense, Steam Deck / Steam Controller, Nintendo Switch / Switch 2 Pro controllers, and keyboard in both Docked and Handheld modes, discrete **5.1 Surround** and Stereo audio, native H.264 movies (Media Foundation on Windows; bundled LGPL FFmpeg H.264 on Linux/Steam Deck), and all **14 official game languages** (`Auto` + `en-US`, `en-GB`, `ja`, `fr`, `fr-CA`, `de`, `it`, `es`, `es-419`, `nl`, `pt-BR`, `ko`, `zh-Hans`, `zh-Hant`) with safe locale fallback.
-
-</td>
-</tr>
-</table>
-
-## 📊 Status (`0.6.7`)
-
-| Area | State |
+| | |
 |---|---|
-| Boot, title/opening H.264 movies & menus | ✅ Working |
-| Book Hub & 3D storybook gameplay stages | ✅ Playable (locked 60 fps base; up to `2×–6×` with Tier 1 Hybrid Frame Gen) |
-| Native UE5 HDR10 (`ST 2084` / `Rec. 2020`, Peak / Paper White / UI sliders) | ✅ Working (Opt-in, Off by default) |
-| Native Stereoscopic 3D (Side-by-Side, Over/Under & LeiaSR / SpatialLabs) | ✅ Working (Opt-in, Off by default; per-eye temporal upscaler history) |
-| NVIDIA DLSS 4/4.5 Super Resolution + DLSS-G MFG (`2×–6×`) + BYO-DLL DLSS 5 NR | ✅ Working (Tier 1 UE5 Hybrid; Streamline 2.14.16 + OLED VRR guards; DLSS 5 BYO-DLL) |
-| AMD FSR 4 (4.1.2 ML) / FSR 3.1 (3.1.6) + Native Vulkan AMD FSR-FG | ✅ Working (Tier 1 Hybrid + 3-layer HUD protection; Windows, Linux & Steam Deck) |
-| Intel XeSS 2 (2.0.2) + Intel XeSS-FG 3.0 + Intel XeLL | ✅ Working (Windows Vulkan: Intel Arc XMX + NVIDIA/AMD DP4a + DX12 interop) |
-| Universal Spatial Scalers (FSR 1.0, NIS, MAKO) & Optical-Flow FG (`2×–4×`) | ✅ Working (NVIDIA, AMD, Intel, Steam Deck; GPU-timestamp paced) |
-| NVIDIA Reflex, AMD Anti-Lag 2, Intel XeLL & Experimental Frame Warp | ✅ Working (Frame Warp opt-in / Experimental, Off by default) |
-| 4–6 GB VRAM Discrete GPU Budget Guard (GTX 1650 / 1060 / RX 570) | ✅ Working (auto headroom/eviction guard + dynamic-res floor protection) |
-| Native `720p–8K` + `21:9` / `32:9` / `16:10` / `Window` Hor+/Vert+ & HUD Edge Docking | ✅ Working (Direct `.nup` & loose RomFS supported) |
-| Automatic Vulkan 1.4 fast-path & Universal SSE4.2 (`x86-64-v2`) / AVX2 (`v3`) | ✅ Working (`0` validation errors, `0` unguarded AVX/BMI) |
-| Audio (Stereo 2.0 & Native 5.1 Surround), saves, 14 locales & controller input | ✅ Working |
-| Linux & Steam Deck (`x86_64` AppImage — shadow diff-sync, UMA & Wave64 fixes) | ✅ Playable |
-| Online play | ❌ Not supported, by design |
+| **A jailbroken PS5** | A payload loader (`etaHEN` or `elfldr`), `kstuff`, and **ShadowMountPlus** (1.7 Beta 5 or newer) so the title in `/data/homebrew` shows on the home screen. Firmware support follows your jailbreak. Developed and tested on firmware **14.42**. |
+| **Your game dump** | *Yoshi and the Mysterious Book* from your own Switch 2, decrypted, as **one `.nup` file with update 1.0.2 merged** (about 19.5 GB, for example `Yoshi and the Mysterious Book [0400245021D2C000][v131072][Standalone Update v1.0.2].nup`). The builder checks the file's program ID and every ExeFS module's SHA-256 before it builds. |
+| **A way to copy files** | An FTP server on the PS5 (ftpsrv or etaHEN's) and an FTP client (FileZilla, WinSCP), or an **exFAT** USB drive. |
+| **Free space** | About **1.5 GB** during the build, plus about **0.8 GB** kept for the object cache that makes rebuilds fast. The game itself is about 600 MB. |
+| **A controller** | A DualSense. |
 
-## 🚀 Quick start
+The `.nup` stays where you put it: the game reads its RomFS from it in place every time you play, so keep it on the
+console (or keep that USB drive connected).
 
-### Windows
+## Install
 
-**1. Install SteelTemple YATMB `0.6.7`**
+1. **Copy the title.** Download `PPSA99260.zip` from the [latest release](https://github.com/PashaKagan/YATMB-PS5/releases)
+   and extract it. Upload the `PPSA99260` folder to `/data/homebrew/` on the PS5 (FTP), so that you have
+   `/data/homebrew/PPSA99260/eboot.bin`. Extended storage (`/mnt/ext0/homebrew`, `/mnt/ext1/homebrew`) and USB
+   drives (`/mnt/usbN/homebrew`) work too.
+2. **Copy your dump.** Put your `.nup` on the console: in the title's own folder (`/data/homebrew/PPSA99260/`), in
+   `/data/yatmb-ps5/`, `/data/homebrew/`, `/data/`, or the root of a USB drive. Any other folder works as well: the
+   builder has a file browser.
+3. **Register the title.** ShadowMountPlus picks up the new folder; *Yoshi and the Mysterious Book* appears on the
+   home screen.
 
-Download **`0.6.7`** from the **[Releases page](https://github.com/STS78721/YATMB/releases/tag/0.6.7)**:
-- Run **`SteelTemple-YATMB-0.6.7-Full-Setup-Wizard.exe`** (no administrator rights required), or extract **`SteelTemple-YATMB-0.6.7-Portable-StandAlone.zip`**.
+## Build the game on the PS5
 
-**2. Build `yatmb.exe` from your Yoshi and the Mysterious Book 1.0.2 dump**
+1. **Start *Yoshi and the Mysterious Book*** from the home screen. The first start is the builder.
+2. **Pick your dump.** The builder opens on the `.nup` it found, or browse to it (d-pad, **Cross** to open, **Circle**
+   to go back, **L1 / R1** to page). Each `.nup` you highlight is checked and marked:
+   - green **version 1.0.2, ready**: build it;
+   - **Yoshi, wrong version (needs update 1.0.2)**: dump the game again with the update merged;
+   - **another game**, or **can't be read**.
+3. **Confirm** (version, file, free space) and press **Cross**. The screen shows the five steps, a progress bar, the
+   time left and the log. It takes about **30 minutes** (1768 s on the developer's console: 29 minutes compiling 790
+   chunks on 8 threads, 15 seconds linking). Keep the console on and the title open. **Circle** stops the build.
+4. When it says **Build complete**, press **Cross** to exit and start the game again from the home screen.
 
-Open **YATMBLauncher** → **Setup & Build**, select your **`.nup`** container or dump folder containing **`exefs/`** and **`romfs/`**, and click **RUN SETUP & BUILD GAME**.
-YATMBLauncher verifies all 7 `1.0.2` ExeFS SHA-256 hashes, indexes RomFS (reading both `.nup` and unpacked loose `romfs/` folders directly in place with zero ~20 GB duplication), lifts all 5 ARM64 modules via `st-recomp`, compiles `yatmb.exe` natively (automatically matching your CPU's SSE4.2 or AVX2+FMA instruction set), and supports 1-click shader pre-warming.
+The builder replaces its own `eboot.bin` with the game's and keeps itself as `builder/builder.bin`.
 
-**3. Play:** click **PLAY YOSHI AND THE MYSTERIOUS BOOK** (or run `yatmb.exe`).
+## Update and rebuild
 
-### Linux & Steam Deck
+- **Update the port:** upload the new release's `PPSA99260` folder over the old one (or let a store update it). Your
+  saves, the `.nup`, the ExeFS and the shader caches stay. The new release's `eboot.bin` is the new builder, so the
+  next start rebuilds the game. Chunks that did not change come from the object cache: a rebuild where little
+  changed takes about a minute instead of half an hour.
+- **Rebuild without an update** (a new dump, or after a failed build): hold **L1 + R1** while the game starts. The
+  builder comes back. In the builder, **Triangle** returns to the game without a rebuild.
 
-**1. Download the self-contained AppImage**
+**Saves** are in `/data/yatmb-ps5/profile/` (outside the title folder: reinstalling the title keeps them). Back up
+that folder to keep your progress.
 
-Download **`SteelTemple-YATMB-0.6.7-x86_64.AppImage`** from the **[Releases page](https://github.com/STS78721/YATMB/releases/tag/0.6.7)** (includes bundled LLVM Clang, pruned Steam Runtime 3 `sniper` sysroot, Ninja, SDL3, FFmpeg H.264, `st-recomp`, `ns2_xlate`, and `YATMBLauncher` — zero Python, zero `.NET`, no system compilers required):
+## Known issues
 
-```bash
-chmod +x SteelTemple-YATMB-0.6.7-x86_64.AppImage
-./SteelTemple-YATMB-0.6.7-x86_64.AppImage
-```
+- **Tested on one console.** Install, build, play and save restore were tested end to end on the developer's PS5
+  (firmware 14.42); other setups may find new problems. Please report them.
+- **Menus run at about 30 fps**, gameplay at close to 60 fps (the Switch 2 runs the game at up to 60). Being looked
+  into with the runtime's performance log.
+- **L1 + R1 rebuild** at game start did not trigger in the first console test; a fix (waiting longer for the pad's
+  first reading) is in 0.7.1 and not yet confirmed on the console.
+- **The home screen backdrop** (the picture behind the title when it is highlighted) has not shown yet. 0.7.1 ships it
+  the way RecompStore's title does; not yet confirmed.
+- **Installs outside `/data/homebrew`** (extended storage, USB) and installs under another title ID are supported by
+  the code (the builder finds its folder by its title ID and `eboot.bin`) but not tested on a console.
+- **Free space** may show as unknown on the confirm screen; the build then needs about 1.5 GB.
+- **First play:** each shader is translated the first time it is seen, so new areas stutter briefly once, then the
+  shader caches in the title folder make them smooth.
+- **Rest Mode** during play is untested.
+- **Only update 1.0.2** is supported, as in the PC release.
 
-**2. Build & play (Desktop Mode on Steam Deck)**
+## Troubleshooting
 
-- Open **Setup & Build** in **YATMBLauncher**, select your `1.0.2` `.nup` or `exefs/` + `romfs/` dump folder, and click **RUN SETUP & BUILD GAME**.
-- All writable data (built `yatmb` binary, `romfs_packed/`, `yatmb.ini`, shader cache, and `profile/` saves) is stored cleanly under **`~/.local/share/SteelTemple-YATMB`** (override anytime with `YATMB_DATA_DIR=/path/to/dir`).
-- Click **PLAY YOSHI AND THE MYSTERIOUS BOOK**, or run **`./SteelTemple-YATMB-0.6.7-x86_64.AppImage --play`** directly.
+| Problem | What to do |
+|---|---|
+| The builder says *can't be read* | The `.nup` is incomplete or damaged: check its size, copy it again. The reason is shown under the list. |
+| *Wrong version* | The dump lacks update 1.0.2. Dump the game again with the update merged into one `.nup`. |
+| The build stops with an error | The error is on screen; the full log is `/data/yatmb-ps5/logs/builder.log`. Press **Cross** to pick a dump again. |
+| The console crashes during a build | Start the title again: chunks compiled before the crash come from the object cache. Please report it with the log. |
+| The game does not start after a build | Check `/data/yatmb-ps5/logs/yatmb.log`. To build again, hold **L1 + R1** while the game starts, or copy the release's `eboot.bin` over the title's. |
+| The game asks for the dump again | The `.nup` moved: put it back, or rebuild (the build writes its path into `yatmb.ini`, `[paths] romfs`). |
 
-**3. SteamOS Gaming Mode (optional)**
+**Logs:** `/data/yatmb-ps5/logs/builder.log` (the builder) and `/data/yatmb-ps5/logs/yatmb.log` (the game). For
+frame timings, add `trace = perf` to `yatmb.ini` in the title folder.
 
-- In Desktop Mode, right-click `SteelTemple-YATMB-0.6.7-x86_64.AppImage` → **Add to Steam** (or add `~/.local/share/SteelTemple-YATMB/yatmb` directly after first-time build).
-- Under **Properties → Launch Options**, add `--play` on the AppImage entry to jump straight into the game from Gaming Mode, and set **Compatibility** OFF (it runs natively on Linux Vulkan without Proton).
-- If FUSE is unavailable on your distro, run with `APPIMAGE_EXTRACT_AND_RUN=1 ./SteelTemple-YATMB-0.6.7-x86_64.AppImage`.
-
-## 🔄 Upgrading from earlier versions
-
-- **From `0.3.0+` / `0.5.x` / `0.6.x` (Windows & Linux):** Click **Check Updates** right inside **YATMBLauncher** for 1-click in-app updates, then click **Update & Relink v0.6.7** to link the updated `0.6.7` runtime into your existing built game (your saves, `yatmb.ini`, dumps, and mods are preserved).
-- **From `0.1.x` / `0.2.0` (Windows):** Run **`SteelTemple-YATMB-0.6.7-Full-Setup-Wizard.exe`** over your existing folder (or extract **`SteelTemple-YATMB-0.6.7-Update.zip`**). Legacy Python files are cleaned automatically while preserving `profile/`, `yatmb.ini`, `exefs/`, `romfs_packed/`, and `mods/`.
-
-## 🖥️ Requirements
-
-| | Minimum | Recommended |
-|---|---|---|
-| OS | Windows 10 64-bit, or Linux `x86_64` / SteamOS 3.x (glibc 2.31+) | Windows 11, Steam Deck (SteamOS 3.x), or modern Linux `x86_64` |
-| CPU | x86-64 with SSE4.2 (`x86-64-v2`; older Core / Xeon / FX supported) | 8 cores or more with AVX2 (`x86-64-v3`, auto-enabled) or Steam Deck Zen 2 APU |
-| GPU | Vulkan 1.3, 6 GB VRAM (or Steam Deck RDNA 2 / Mesa RADV) | Vulkan 1.4-capable NVIDIA RTX 30/40/50, AMD RX 6000/7000/9000, Intel Arc, or Steam Deck |
-| RAM | 16 GB | 32 GB (16 GB unified on Steam Deck) |
-| Disk | ~25 GB free during setup | NVMe SSD |
-
-## ⚙️ Settings
-
-Press **F1** / **Esc** in game or configure before launch inside **YATMBLauncher**. Settings save cleanly to `yatmb.ini` next to `yatmb.exe`, and any option can also be overridden with `YATMB_` / `NS2_` / `TOTK_` environment variables (for example `TOTK_VK14=0` to force Vulkan 1.3, or `ST_CPU_ARCH=v2` to force SSE4.2 codegen).
-
-## 🔧 Under the hood
+## How it works
 
 ```mermaid
 flowchart LR
-    A["Your 1.0.2 dump<br/>.nup or ExeFS + RomFS"] --> B["st-recomp (Pure Rust)<br/>SHA-256 verify + ARM64 → C lifter"]
-    B --> C["Generated C<br/>5 modules (main, subsdk0..2, sdk)"]
-    C --> D["Bundled LLVM Clang + Ninja<br/>Auto x86-64-v2 / v3 local build"]
-    E["runtime/<br/>NVN 2 on Vulkan 1.4 / 1.3 Auto,<br/>Horizon OS, Storybook F1 menu"] --> F["yatmb.exe / yatmb 📖"]
-    D --> F
-    A --> G["st-recomp romfs<br/>Direct .nup (TOTKRFS2) or packed RomFS"] --> F
-    H["st-sm86-spirv (Pure Rust)<br/>SM86 → SPIR-V + SSA Optimizer (Wave32/64)"] --> F
+    A["Your .nup<br/>(1.0.2)"] --> B["st-recomp (Rust)<br/>ExeFS check + ARM64 → C lifter"]
+    B --> C["clang cc1 in the title<br/>790 chunks, 8 threads,<br/>object cache"]
+    C --> D["lld in the title<br/>grouped -r links + final link"]
+    E["Runtime + Pit Stop's PS5 layer<br/>NVN 2 on Vulkan (RADV),<br/>Horizon OS, audio, pad"] --> D
+    D --> F["ps5link<br/>signed eboot.bin"]
+    A --> G["RomFS read in place<br/>from the .nup"] --> H["The game"]
+    F --> H
+    I["st-sm86-spirv<br/>shaders → SPIR-V on the console"] --> H
 ```
 
-- **CPU:** *Yoshi and the Mysterious Book*'s five ARM64 modules (`main`, `subsdk0`, `subsdk1`, `subsdk2`, `sdk`) are statically lifted to portable C by **`st-recomp`** and compiled natively for the host CPU (`x86-64-v2` SSE4.2 or `x86-64-v3` AVX2+FMA automatically); [`runtime/`](runtime/) supplies the Horizon OS kernel, load-order symbol resolution, H.264 decoding, memory management, audio, input, and the Storybook Meadow settings UI.
-- **GPU:** Switch 2 NVN 2 commands execute on **Vulkan 1.4** (automatically negotiating `maintenance5` inline shader modules, `maintenance6`, `indexTypeUint8`, and ReBAR-safe `hostImageCopy`, with clean automatic fallback to **Vulkan 1.3**), Graphics Pipeline Libraries, **`st-sm86-spirv`** native Ampere SM86 → SPIR-V shader compilation + SSA optimization (Wave32 & Wave64), engine-native **NVIDIA Streamline 2.14.16 DLSS 4/4.5 + DLSS-G MFG**, **Universal GPU Optical-Flow Frame Generation**, **AMD FSR 1.0 / NVIDIA NIS / MAKO**, **NVIDIA Reflex / AMD Anti-Lag 2 / Experimental Frame Warp**, byte-exact 3-way shadow diff sync, and 128-bit coalesced GPU compute mirror diff write-back.
-- **Launcher & Packaging:** **`YATMBLauncher`** (native Rust / egui), the Windows MSVC SDL3/ImGui Setup Wizard, and the self-contained Linux / Steam Deck **`x86_64` AppImage** (built against Steam Runtime 3 `sniper` glibc 2.31) ship with zero Python and zero `.NET` dependencies.
+The builder (`ps5/builder/`) is one PS5 title holding LLVM 21.1.8 (clang and lld, cross-built with Pit Stop's
+patches), the Rust `st-recomp`, the runtime as one relocatable object, and a kit with the compiler flags made on a
+PC. Its screens are Dear ImGui on RADV. The full design is in [ps5/builder/README.md](ps5/builder/README.md); the
+port's notes are in [ps5/README.md](ps5/README.md).
 
-## 🙏 Credits & licence
+## Building from source
 
-Part of the SteelTemple recomp family alongside **[SkywardTears](https://github.com/STS78721/SkywardTears)**, **[WildWinds](https://github.com/STS78721/WildWinds)**, **[MKW-THWOMP](https://github.com/STS78721/MKW-THWOMP)**, **[MTF-ShadowRacket](https://github.com/STS78721/MTF-ShadowRacket)**, **[SlowSeparation](https://github.com/STS78721/SlowSeparation)**, **[OOT-MASTERSWORD](https://github.com/STS78721/OOT-MASTERSWORD)**, **[dkb-BANANAS](https://github.com/STS78721/dkb-BANANAS)**, **[ORBIT](https://github.com/STS78721/ORBIT)**, **[SUNHOUND](https://github.com/STS78721/SUNHOUND)**, **[SMBWONDERBLOOM](https://github.com/STS78721/SMBWONDERBLOOM)**, **[BYEGUIDE](https://github.com/STS78721/BYEGUIDE)**, **[SteelTempleSanctum](https://github.com/STS78721/SteelTempleSanctum)**, and **[totk-pc-recomp-SteelTempleBuild](https://github.com/STS78721/totk-pc-recomp-SteelTempleBuild)**. Built on **SteelTemple-RS** (`st-recomp`, `st-sm86-spirv`, `st-launcher`), **Universal NS2 to PC**, **Eglantine** (Ampere SM86 shader lowering), **Ryujinx**, **RetroArch** (NGX loader interface), **SDL3**, **Dear ImGui**, **Vulkan Memory Allocator (VMA)**, **NVIDIA Streamline SDK**, **AMD FidelityFX SDK 2.4.0** (FSR 4 / 3.1 / FSR-FG & `ffx-vk-linux`), **Intel XeSS SDK** (XeSS / XeSS-FG / XeLL), **MAKO Spatial Scaler**, **FFmpeg (LGPL)**, **libopus**, **libvpx**, **dav1d**, and **zstd**.
+Everything for the PS5 is in [`ps5/`](ps5/). Paths come from [`ps5/paths.py`](ps5/paths.py) (defaults under
+`build/`, overridable by environment variables or `ps5/paths.local`).
 
-Special thanks to community contributors **[@victoria4dx](https://github.com/victoria4dx)** (Native UE5 HDR10, 6K/8K resolutions, 32:9 Super Ultrawide, opt-in BYO-DLL DLSS 5 Neural Rendering, and Native Stereoscopic 3D / LeiaSR), **[@simonwjackson](https://github.com/simonwjackson)** (`aspect = window` Hor+/Vert+ projection, HUD edge docking & 16:9 movie preservation, and `plat_mem_readable` wraparound tests), and **[@Snyderen](https://github.com/Snyderen)** (RecompLauncher manifest `Section/Key` INI support & headless `--prepare` workflow).
+1. **Toolchain:** Pit Stop's setup (release **0.5.0**: `zig/` and `ps5-bundle/`) in `$PS5_KIT`; volk and the Vulkan
+   headers, OpenH264's source and PS5_VulkanTemplate in `$PS5_DEPS`; Rust nightly with `rust-src`; cmake, ninja,
+   clang and Python 3 on a Linux PC.
+2. **LLVM for the builder:** `ps5/tools/build_llvm.sh` (once; about an hour).
+3. **The game's lift for the PS5 base** into `$PS5_GAME` (`ST_FIRST_BASE=2800000000 st-recomp lift ...`), then
+   `ps5/build_gen.sh` and `python ps5/build_openh264.py`.
+4. **Rust parts:** `python ps5/build_recomp_ps5.py` and `python ps5/build_recomp_ps5.py --xlate`.
+5. **The runtime:** `ps5/rebuild.sh` (also links a PC-made title, for testing).
+6. **The builder:** `python ps5/builder/kit.py`, then `python ps5/builder/build_title.py`;
+   `python ps5/builder/build_host.py --run EXEFS` runs the whole console pipeline on a PC first.
+7. **The release:** `python ps5/builder/make_release.py --version X.Y.Z` makes `build/release/PPSA99260.zip`.
 
-Licensed under the **GNU GPL v3 or later** (see [`LICENSE`](LICENSE)); permissive and third-party notices are preserved in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+The PC build of YATMB is unchanged; see [docs/README-PC.md](docs/README-PC.md) and [docs/building.md](docs/building.md).
 
----
+## Reporting bugs
 
-<div align="center">
+Open an [issue](https://github.com/PashaKagan/YATMB-PS5/issues) with your firmware, jailbreak, where the title and
+the `.nup` are installed, and the two logs (`/data/yatmb-ps5/logs/builder.log`, `/data/yatmb-ps5/logs/yatmb.log`).
+Problems that also happen on the PC release belong upstream, at [STS78721/YATMB](https://github.com/STS78721/YATMB/issues).
 
-<sub>Yoshi and the Mysterious Book is a trademark of Nintendo. This is an unofficial non-commercial fan research project, not affiliated with or endorsed by Nintendo. Please support the official release.</sub>
+## Licences, credits and disclaimer
 
-</div>
+Licensed under the **GNU GPL v3 or later**, as upstream YATMB (see [`LICENSE`](LICENSE)); third-party notices are in
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). PS5 titles link the PS5 payload SDK fork's platform layer
+(GPL-3.0-or-later), so the release files are GPL-3.0-or-later as a whole. Every release carries `LEGAL.txt`, which
+lists where the complete source of each part is.
+
+**Credits**
+
+- **Upstream:** [SteelTemple YATMB](https://github.com/STS78721/YATMB) by STS78721: the Rust recompiler
+  (`st-recomp`), the SM86 → SPIR-V shader translator (`st-sm86-spirv`), the Horizon OS and NVN 2 runtime, and its
+  lineage ([totk-pc-recomp](https://github.com/valentderah/totk-pc-recomp), Universal NS2 to PC, Eglantine's Ampere
+  shader lowering, Ryujinx).
+- **PS5 base:** [Pit Stop](https://github.com/exploitizm/mkw-pit-stop) (MIT), the PS5 port of
+  [mkw-recomp](https://github.com/adriadam10/mkw-recomp) by Adrià: the PS5 platform layer, the toolchain and
+  `ps5-bundle`, the on-console build design, clang's cc1 and lld in process (`compile.cpp`, `link.cpp`, `hooks.c`),
+  `ps5link`, the LLVM patches and the builder screens' design.
+- **PS5 toolchain and runtime:** [PS5_VulkanTemplate](https://github.com/mihawk-99/PS5_VulkanTemplate) (MIT, Sascha
+  Willems and Mihawk), [PS5_Mesa](https://github.com/mihawk-99/PS5_Mesa) (MIT, RADV for the PS5),
+  [PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan) and [PS5_PayloadSDK](https://github.com/mihawk-99/PS5_PayloadSDK)
+  (GPL-3.0-or-later, Mihawk and [John Törnblom / ps5-payload-dev](https://github.com/ps5-payload-dev/sdk)), and
+  [ShadowMountPlus](https://github.com/drakmor/shadowMountPlus).
+- [totk-ps5-recomp](https://github.com/Cloudiny/totk-ps5-recomp) by Cloudiny: the RADV heap guard
+  (`runtime/platform_ps5/port_heap_guard_ps5.c`).
+- **Longshot Oberon:** the TLS linker layout (`ps5/ld/ps5-pie-tls.ld`).
+- **Libraries:** [LLVM](https://llvm.org) (Apache-2.0 with LLVM exceptions), [Dear ImGui](https://github.com/ocornut/imgui)
+  (MIT), [OpenH264](https://github.com/cisco/openh264) (BSD-2-Clause), [volk](https://github.com/zeux/volk) (MIT),
+  [zstd](https://github.com/facebook/zstd) (BSD), [libopus](https://opus-codec.org) (BSD), [libvpx](https://chromium.googlesource.com/webm/libvpx) (BSD), Roboto (Apache-2.0), and the Rust crates listed in `Cargo.lock`.
+- **Store listing format:** [RecompStore](https://github.com/elripalda/RecompStore) (the backdrop and setup slot
+  conventions in [ps5/recompstore/](ps5/recompstore/)).
+
+**Disclaimer:** *Yoshi and the Mysterious Book* and *Yoshi* are trademarks of Nintendo. "PlayStation" and "PS5" are
+trademarks of Sony Interactive Entertainment Inc. This is an unofficial, non-commercial fan project, not affiliated
+with or endorsed by Nintendo, Sony Interactive Entertainment or any game publisher. It contains no game code,
+shaders or assets and does not help to obtain them. Please support the official release.
