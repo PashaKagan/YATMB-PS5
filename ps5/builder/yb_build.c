@@ -13,6 +13,7 @@
 #include "yb_build.h"
 
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -183,6 +184,7 @@ typedef struct {
     void *obj;
     size_t obj_len;
     long off;     // where the object is in the pack file (game chunks: written there and freed once compiled)
+    char *cached; // the object cache file holding it instead (objcache/<key>.o), when there is one
 } Unit;
 
 typedef struct {
@@ -212,6 +214,13 @@ typedef struct {
     // the runtime's replacements of guest functions (wraps.txt): which ones the chunks define, found as they come
     StrList wraps;
     char *have;
+    // the object cache (objcache/ in the work folder): an object is kept under the SHA-256 of what made it (the kit's
+    // headers and flags, the lifter's layout.h and patches.h, the chunk's name and C), so a rebuild after an update
+    // of the port compiles only the chunks that changed. kit_id comes from the kit (build.txt), gen_id is read once.
+    char cache_dir[1024], gen_dir[1024], kit_id[80];
+    uint8_t gen_id[32];
+    int gen_id_ready, cache_on;
+    long cache_hits;
 } Compiler;
 
 // C waiting to be compiled, at most: the lifter waits above it (Pit Stop held all ~0.9 GB of its C; ours is twice that)
@@ -220,6 +229,40 @@ typedef struct {
 #define GROUP_BYTES ((size_t)224 << 20)
 
 static int sym_defined_in(const uint8_t *o, size_t n, const char *name);
+
+// gen_id: layout.h and patches.h, which the lift writes before its first chunk (called with c->mu held)
+static void gen_id_once(Compiler *c) {
+    if (c->gen_id_ready) return;
+    Sha256 h;
+    pl_sha256_init(&h);
+    const char *names[] = {"layout.h", "patches.h"};
+    for (int i = 0; i < 2; i++) {
+        char p[1200];
+        snprintf(p, sizeof p, "%s/%s", c->gen_dir, names[i]);
+        size_t n = 0;
+        void *t = slurp(p, &n);
+        pl_sha256_update(&h, names[i], strlen(names[i]) + 1);
+        if (t) pl_sha256_update(&h, t, n);
+        free(t);
+    }
+    pl_sha256_final(&h, c->gen_id);
+    c->gen_id_ready = 1;
+}
+
+static void cache_path(Compiler *c, const Unit *u, char *out, size_t n) {
+    Sha256 h;
+    pl_sha256_init(&h);
+    pl_sha256_update(&h, "yb-objcache-1", 13);
+    pl_sha256_update(&h, c->kit_id, strlen(c->kit_id));
+    pl_sha256_update(&h, c->gen_id, 32);
+    pl_sha256_update(&h, u->path, strlen(u->path) + 1);
+    pl_sha256_update(&h, u->text, u->len);
+    uint8_t d[32];
+    pl_sha256_final(&h, d);
+    char hex[65];
+    for (int i = 0; i < 32; i++) sprintf(hex + 2 * i, "%02x", d[i]);
+    snprintf(out, n, "%s/%s.o", c->cache_dir, hex);
+}
 
 static int sink(const char *path, const char *text, size_t len, void *ctx) {
     Compiler *c = ctx;
@@ -270,17 +313,54 @@ static void *compile_thread(void *arg) {
         if (!c->qn) { pthread_mutex_unlock(&c->mu); return NULL; }
         Unit *u = c->q[--c->qn];
         pthread_mutex_unlock(&c->mu);
-        if (!(c->cancel && *c->cancel)) compile_unit(c, u, &c->cc1, c->input_at, c->main_name_at, c->extra, c->nextra);
+        char cp[1200] = "";
+        if (c->cache_on) {
+            pthread_mutex_lock(&c->mu);
+            gen_id_once(c);
+            pthread_mutex_unlock(&c->mu);
+            cache_path(c, u, cp, sizeof cp);
+            struct stat st;
+            if (!stat(cp, &st) && st.st_size > 0) {   // compiled before with the same input: taken as it is
+                u->obj_len = (size_t)st.st_size;
+                u->obj = (void *)1;
+                u->cached = strdup(cp);
+                pthread_mutex_lock(&c->mu);
+                c->cache_hits++;
+                pthread_mutex_unlock(&c->mu);
+            }
+        }
+        if (!u->cached && !(c->cancel && *c->cancel)) {
+            compile_unit(c, u, &c->cc1, c->input_at, c->main_name_at, c->extra, c->nextra);
+            if (u->obj && *cp) {   // kept for the next build: written whole, then renamed into place
+                char tmp[1300];
+                snprintf(tmp, sizeof tmp, "%s.tmp", cp);
+                if (spit(tmp, u->obj, u->obj_len) && !rename(tmp, cp)) u->cached = strdup(cp);
+                else remove(tmp);
+            }
+        }
         pthread_mutex_lock(&c->mu);
         c->queued_bytes -= u->len;
         free(u->text), u->text = NULL;
         if (u->obj) {
-            for (int w = 0; w < c->wraps.n; w++)
-                if (!c->have[w] && sym_defined_in(u->obj, u->obj_len, c->wraps.v[w])) c->have[w] = 1;
-            u->off = c->pack_end;
-            if (fwrite(u->obj, 1, u->obj_len, c->pack) != u->obj_len) c->pack_failed = 1;
-            c->pack_end += (long)u->obj_len;
-            free(u->obj), u->obj = (void *)1;   // written: the link reads it back from the pack
+            // the object's bytes: in memory when compiled now, else read from the cache for the wraps scan
+            void *bytes = u->obj;
+            int from_cache = bytes == (void *)1;
+            if (from_cache) {
+                size_t n = 0;
+                pthread_mutex_unlock(&c->mu);
+                bytes = slurp(u->cached, &n);
+                pthread_mutex_lock(&c->mu);
+                if (!bytes || n != u->obj_len) { free(bytes); bytes = NULL; c->pack_failed = 1; }
+            }
+            for (int w = 0; bytes && w < c->wraps.n; w++)
+                if (!c->have[w] && sym_defined_in(bytes, u->obj_len, c->wraps.v[w])) c->have[w] = 1;
+            if (!u->cached && bytes) {   // no cache file: to the pack, read back from there by the link
+                u->off = c->pack_end;
+                if (fwrite(bytes, 1, u->obj_len, c->pack) != u->obj_len) c->pack_failed = 1;
+                c->pack_end += (long)u->obj_len;
+            }
+            free(bytes == (void *)1 ? NULL : bytes);
+            u->obj = (void *)1;   // written: the link reads it back from the cache file or the pack
         }
         if (c->dn == c->dcap) c->dcap = c->dcap ? c->dcap * 2 : 256, c->done = realloc(c->done, sizeof *c->done * (size_t)c->dcap);
         c->done[c->dn++] = u;
@@ -500,6 +580,17 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
     if (cc1_for(r, kit, work, "game", &c.cc1, &c.input_at, &c.main_name_at)) return 1;
     if (!read_args(kit, work, "wraps.txt", &c.wraps)) return fail(r, "the kit has no wraps.txt");
     c.have = calloc((size_t)c.wraps.n + 1, 1);
+    snprintf(c.gen_dir, sizeof c.gen_dir, "%s/gen", work);
+    snprintf(c.cache_dir, sizeof c.cache_dir, "%s/objcache", work);
+    {
+        StrList b = {0};
+        if (read_args(kit, work, "build.txt", &b))
+            for (int i = 0; i < b.n; i++)
+                if (!strncmp(b.v[i], "kit_id=", 7)) snprintf(c.kit_id, sizeof c.kit_id, "%s", b.v[i] + 7);
+        sl_free(&b);
+    }
+    c.cache_on = c.kit_id[0] && !getenv("YB_NO_OBJCACHE");
+    if (c.cache_on) mkdirs(c.cache_dir);
     char pack_path[1024];
     snprintf(pack_path, sizeof pack_path, "%s/objects.pack", work);
     c.pack = fopen(pack_path, "w+b");
@@ -541,7 +632,8 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
     if (c.pack_failed || fflush(c.pack)) return fail(r, "writing the objects failed (is the drive full?): %s", strerror(errno));
     size_t game_bytes = 0;
     for (int i = 0; i < c.dn; i++) game_bytes += c.done[i]->obj_len;
-    say(r, YB_STEP_COMPILE, c.compiled, c.compiled, "%ld chunks compiled, %zu MiB of objects", c.compiled, game_bytes >> 20);
+    say(r, YB_STEP_COMPILE, c.compiled, c.compiled, "%ld chunks compiled (%ld of them from the object cache), %zu MiB of objects",
+        c.compiled, c.cache_hits, game_bytes >> 20);
 
     // 3. glue: modules.c, romfs_config.h, romfs-index.bin
     {
@@ -613,9 +705,15 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
             sl_push(&a, "-r");
             for (int i = i0; i < i1; i++) {
                 Unit *u = c.done[i];
-                bufs[i - i0] = malloc(u->obj_len ? u->obj_len : 1);
-                if (fseek(c.pack, u->off, SEEK_SET) || fread(bufs[i - i0], 1, u->obj_len, c.pack) != u->obj_len)
-                    return fail(r, "reading the objects back failed");
+                if (u->cached) {
+                    size_t got = 0;
+                    bufs[i - i0] = slurp(u->cached, &got);
+                    if (!bufs[i - i0] || got != u->obj_len) return fail(r, "reading %s back failed", u->cached);
+                } else {
+                    bufs[i - i0] = malloc(u->obj_len ? u->obj_len : 1);
+                    if (fseek(c.pack, u->off, SEEK_SET) || fread(bufs[i - i0], 1, u->obj_len, c.pack) != u->obj_len)
+                        return fail(r, "reading the objects back failed");
+                }
                 snprintf(path, sizeof path, "/yb/obj/%d.o", i);
                 lld_mem_input(path, bufs[i - i0], u->obj_len);
                 sl_push(&a, path);
@@ -641,6 +739,24 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
         }
         fclose(c.pack), c.pack = NULL;
         remove(pack_path);
+        // the object cache keeps this build's objects only: any other file there is from an older port or game
+        if (c.cache_on) {
+            DIR *d = opendir(c.cache_dir);
+            long pruned = 0;
+            if (d) {
+                struct dirent *e;
+                while ((e = readdir(d))) {
+                    if (e->d_name[0] == '.') continue;
+                    char full[1400];
+                    snprintf(full, sizeof full, "%s/%s", c.cache_dir, e->d_name);
+                    int used = 0;
+                    for (int i = 0; i < c.dn && !used; i++) used = c.done[i]->cached && !strcmp(c.done[i]->cached, full);
+                    if (!used && !remove(full)) pruned++;
+                }
+                closedir(d);
+            }
+            if (pruned) say(r, YB_STEP_LINK, ng, ng + 1, "object cache: %ld old objects removed", pruned);
+        }
         // the final link: the runtime (rt.o), the groups and the glue where the kit's arguments name /yb/combined.o
         size_t in_bytes = 0;
         for (int g = 0; g < ng; g++) {

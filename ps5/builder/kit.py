@@ -146,11 +146,20 @@ def main():
         if r.returncode or "/yb/input.c" not in r.stdout:
             sys.exit(f"yb_host --cc1 cc_{kind}.args failed: {r.stderr[-2000:]}")
         (out / f"cc1_{kind}.args").write_text(r.stdout)
+    import hashlib
+    h = hashlib.sha256(b"llvm-21.1.8")
+    h.update((out / "cc1_game.args").read_bytes())
+    for f in sorted((out / "include").rglob("*")):
+        if f.is_file():
+            h.update(str(f.relative_to(out)).encode() + b"\0" + f.read_bytes())
+    write_args(out / "build.txt", ["chunks=790", "seconds_typical=1768", f"kit_id={h.hexdigest()}"])
     write_args(out / "stubs.txt", ["{kit}/link/libSceAgc.so", "{kit}/link/libSceAgcDriver.so",
                                    *(f"{{kit}}/link/sdk_lib/{s.name}" for s in sorted((K.B / "sdk_lib").glob("*.so")))])
     shutil.copy2(ROOT / "tools/data/expected-yoshi102.json", out / "expected.json")
     # the progress bar's total while the lift is still running: the chunk count of the PC run of the same pipeline
-    write_args(out / "build.txt", ["chunks=790", "seconds_typical=2400"])
+    # kit_id: what the object cache (objcache/ on the console) keys every object by, besides the chunk itself: the
+    # headers the chunks include and the cc1 flags. A kit with other headers or flags starts the cache over.
+    # (written once cc1_game.args exists: below)
 
     # the title's other files (from the last PC-made title folder)
     title = paths.get("PS5_TITLE", paths.WORK / "PPSA99260")

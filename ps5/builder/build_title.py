@@ -61,6 +61,8 @@ def main():
                 "ps5link/sha256.c"]:
         o = work / (src.replace("/", "_") + ".o")
         run([*cc, "-c", HERE / src, "-o", o]); objs.append(o)
+    o = work / "ps5_title_dir.c.o"   # shared with the game's runtime
+    run([*cc, "-c", ROOT / "runtime/platform_ps5/ps5_title_dir.c", "-o", o]); objs.append(o)
     for src in ["compile.cpp", "link.cpp"]:
         o = work / (src + ".o")
         run([*cxx, "-c", HERE / src, "-o", o]); objs.append(o)

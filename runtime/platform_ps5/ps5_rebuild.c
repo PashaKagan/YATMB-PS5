@@ -12,7 +12,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 
-int _fstatfs(int fd, void *buf);
+int ps5_title_dir(char *out, size_t n);
 extern void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 int sceUserServiceInitialize(const void *params);
 int sceUserServiceGetInitialUser(int32_t *user_id);
@@ -39,18 +39,8 @@ static void notify(const char *msg) {
 void ps5_rebuild_check(void) {
     char title[512] = "", from[700], to[700];
     if (access("/app0/builder", F_OK)) return;   // not built on the console
-    // the title folder, wherever it is installed: what /app0 is mounted from (as yb_main.c finds it), else target.txt
-    int fd = open("/app0", O_RDONLY | O_DIRECTORY);
-    if (fd >= 0) {
-        _Alignas(8) unsigned char st[4096] = {0};
-        if (!_fstatfs(fd, st)) {
-            char m[89] = {0}, e[200];
-            memcpy(m, st + 296, 88);
-            snprintf(e, sizeof e, "%s/eboot.bin", m);
-            if (m[0] == '/' && strcmp(m, "/app0") && !access(e, R_OK)) snprintf(title, sizeof title, "%s", m);
-        }
-        close(fd);
-    }
+    // the title folder, wherever it is installed (ps5_title_dir.c), else target.txt
+    ps5_title_dir(title, sizeof title);
     if (!*title) {
         FILE *t = fopen("/app0/builder/target.txt", "r");
         if (!t) return;

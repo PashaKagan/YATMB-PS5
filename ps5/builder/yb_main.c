@@ -101,31 +101,21 @@ static int find_nup(const char *title, char *out, size_t n) {
     return 0;
 }
 
-int _fstatfs(int fd, void *buf);
+int ps5_title_dir(char *out, size_t n);   // runtime/platform_ps5/ps5_title_dir.c
 
-// The title folder this eboot runs from, wherever it is installed (/data/homebrew, extended storage, another title
-// id): /app0 is that folder mounted into the title's sandbox, and its statfs names the folder it is mounted from
-// (f_mntfromname at 296, MNAMELEN 88, FreeBSD 11's struct statfs). Then builder/target.txt, then the usual place.
+// The title folder this eboot runs from, wherever it is installed (ps5_title_dir: by its title ID and eboot.bin
+// under each drive's homebrew folder), else builder/target.txt, else the usual place
 static void find_title(char *title, size_t n) {
-    int fd = open("/app0", O_RDONLY | O_DIRECTORY);
-    if (fd >= 0) {
-        alignas(8) unsigned char st[4096] = {0};
-        int r = _fstatfs(fd, st);
-        close(fd);
-        char from[89] = {0}, eboot[200];
-        memcpy(from, st + 296, 88);
-        snprintf(eboot, sizeof eboot, "%s/eboot.bin", from);
-        yb_log("title: /app0 is mounted from '%s' (%d)", from, r);
-        if (!r && from[0] == '/' && strcmp(from, "/app0") && !access(eboot, R_OK)) {
-            snprintf(title, n, "%s", from);
-            return;
-        }
+    if (ps5_title_dir(title, n)) {
+        yb_log("title: installed in %s", title);
+        return;
     }
     FILE *t = fopen("/app0/builder/target.txt", "r");
     if (t) {
         if (fgets(title, (int)n, t)) title[strcspn(title, "\r\n")] = 0;
         fclose(t);
     }
+    yb_log("title: not found by its eboot; %s (target.txt or the default)", title);
 }
 
 // Without a screen: the .nup found, checked, built; notifications say how it goes
