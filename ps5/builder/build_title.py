@@ -4,8 +4,8 @@
 
 Needs: LLVM 21.1.8 cross-built for the PS5 (/home/claude/llvm/ps5, Pit Stop's patches; its clang and lld libraries),
 build/recomp-ps5/recomp_ps5.o (ps5/build_recomp_ps5.py) and the kit (ps5/builder/kit.py, copied to builder/kit).
-The eboot has no game and no graphics: yb_main.c finds the .nup, yb_build.c builds the game into the title folder
-and replaces this eboot with the game's.
+The eboot has no game: yb_ui.cpp shows the picker, the version check and the progress (Dear ImGui on RADV),
+yb_build.c builds the game into the title folder and replaces this eboot with the game's.
 """
 import argparse, json, os, shutil, subprocess, sys
 from pathlib import Path
@@ -26,6 +26,9 @@ def run(cmd, **kw):
         Path("/tmp/last_cmd.txt").write_text("\n".join(map(str, cmd)))
         sys.exit(f"FAILED: {' '.join(map(str, cmd))[:400]}\n{(r.stdout + r.stderr)[-4000:]}")
     return r.stdout
+
+
+AGC = [K.B / "lib/libSceAgc.so", K.B / "lib/libSceAgcDriver.so"]
 
 
 def main():
@@ -51,6 +54,15 @@ def main():
     for src in ["compile.cpp", "link.cpp"]:
         o = work / (src + ".o")
         run([*cxx, "-c", HERE / src, "-o", o]); objs.append(o)
+    # the screens: Dear ImGui and its Vulkan backend through volk, on RADV
+    imgui = ROOT / "runtime/third_party/imgui"
+    vk = ["-DVK_NO_PROTOTYPES", "-DIMGUI_IMPL_VULKAN_USE_VOLK", f"-I{imgui}"]
+    for src in [HERE / "yb_ui.cpp", imgui / "imgui.cpp", imgui / "imgui_draw.cpp", imgui / "imgui_tables.cpp",
+                imgui / "imgui_widgets.cpp", imgui / "backends/imgui_impl_vulkan.cpp"]:
+        o = work / ("ui_" + src.name + ".o")
+        run([*cxx, *vk, "-c", src, "-o", o]); objs.append(o)
+    o = work / "volk.o"
+    run([*cc, "-DVK_NO_PROTOTYPES", "-c", K.DEPS_INC / "volk.c", "-o", o]); objs.append(o)
     objs.append(RECOMP)
     archives = sorted(p for p in (LLVM / "ps5/lib").glob("lib*.a") if p.name.startswith(("libclang", "libLLVM", "liblld")))
     # the relocatable link keeps what main needs; --gc-sections drops the rest of LLVM
@@ -67,15 +79,14 @@ def main():
          *(f"--wrap={n}" for n in K.WRAP_SYMS if n != "memcmp"),   # __wrap_memcmp is the game runtime's
          *(f"--defsym={n}=ps5_{n}" for n in defs),
          "--undefined-version", "--version-script", local_map, "--version-script", K.B / "ld/app-symbols.map", "--exclude-libs=ALL",
-         "-e", "_start", K.B / "lib/app_crt.o", combined, "-L", K.B / "sdk_lib",
-         # the ps5_* libc replacements the --defsyms name (in the game RADV pulls them in)
-         "--whole-archive", K.B / "lib/libps5platform.a", "--no-whole-archive",
+         "-e", "_start", K.B / "lib/app_crt.o", combined, *AGC, "-L", K.B / "sdk_lib",
+         "--whole-archive", K.B / "lib/libvulkan_radeon.ps5.a", K.B / "lib/libps5platform.a", "--no-whole-archive",
          "--start-group", *(K.B / "lib" / l for l in K.CXX_LIBS), "--end-group", "--as-needed",
          *sorted((K.B / "sdk_lib").glob("*.so")), "-o", pie])
     out.mkdir(parents=True, exist_ok=True)
     elf = work / "eboot.elf"
     run([PS5LINK, "link", "--in", pie, "--out", elf, "--stub-dir", K.B / "sdk_lib",
-         "--module-sdk", "0x02000009", "--companion-sdk", "0x08050001", "--file-name", "eboot.elf"])
+         *(a for s in AGC for a in ("--stub", s)), "--module-sdk", "0x02000009", "--companion-sdk", "0x08050001", "--file-name", "eboot.elf"])
     run([PS5LINK, "self", elf, out / "eboot.bin"])
     # the title's metadata from the kit (the game's), the kit itself under builder/kit
     for d in ("sce_sys", "sce_module"):
@@ -85,6 +96,8 @@ def main():
         shutil.copy2(KIT_DIR / "title/yatmb.ini", out / "yatmb.ini")
     shutil.rmtree(out / "builder/kit", ignore_errors=True)
     shutil.copytree(KIT_DIR, out / "builder/kit")
+    shutil.copy2(ROOT / "runtime/ui/fonts/Roboto-Medium.ttf", out / "builder/Roboto-Medium.ttf")
+    shutil.copy2(ROOT / "runtime/ui/fonts/LICENSE-Roboto.txt", out / "builder/LICENSE-Roboto.txt")
     (out / "builder/target.txt").write_text(f"/data/homebrew/{args.title_id}\n")
     p = json.loads((out / "sce_sys/param.json").read_text())
     if args.title_id != p["titleId"]:

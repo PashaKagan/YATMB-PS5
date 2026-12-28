@@ -138,6 +138,8 @@ def main():
     write_args(out / "stubs.txt", ["{kit}/link/libSceAgc.so", "{kit}/link/libSceAgcDriver.so",
                                    *(f"{{kit}}/link/sdk_lib/{s.name}" for s in sorted((K.B / "sdk_lib").glob("*.so")))])
     shutil.copy2(ROOT / "tools/data/expected-yoshi102.json", out / "expected.json")
+    # the progress bar's total while the lift is still running: the chunk count of the PC run of the same pipeline
+    write_args(out / "build.txt", ["chunks=790", "seconds_typical=2400"])
 
     # the title's other files (from the last PC-made title folder)
     title = Path(os.environ.get("PS5_TITLE", "/home/claude/build/PPSA99260"))

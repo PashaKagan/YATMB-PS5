@@ -9,7 +9,24 @@ typedef struct {
     const char *title;      // the title folder to write, e.g. /data/homebrew/PPSA99260
     int jobs;               // compile threads (0: as many as the kit says)
     const char *exefs;      // an ExeFS folder to use instead of extracting one from the .nup (NULL: extract)
+    volatile int *cancel;   // set to stop: the build ends at the next chunk or step with "cancelled" (NULL: none)
 } YbParams;
+
+// The steps, in order, as the progress callback names them (stage), and what each is called on screen.
+#define YB_STEP_EXEFS "Reading the dump"
+#define YB_STEP_COMPILE "Lifting and compiling the game code"
+#define YB_STEP_GLUE "Generating the module glue"
+#define YB_STEP_LINK "Linking"
+#define YB_STEP_INSTALL "Signing and installing"
+
+// Checks a .nup before a build: its ExeFS is extracted into work/exefs (kept for the build when it is the file built),
+// main.npdm's program id is compared with Yoshi's and every module's SHA-256 with the kit's expected.json.
+// version gets the version the kit builds ("1.0.2"); why says what is wrong.
+#define YB_DUMP_OK 1          // Yoshi 1.0.2: ready to build
+#define YB_DUMP_OLD 0         // Yoshi, another version (the update is missing or another one)
+#define YB_DUMP_OTHER (-1)    // another game
+#define YB_DUMP_BAD (-2)      // the ExeFS could not be read
+int yb_check_dump(const char *kit, const char *nup, const char *work, char *version, size_t vn, char *why, size_t wn);
 
 // Progress: a stage name, done and total (both 0 when the stage counts nothing), and a line for the log.
 typedef void (*YbProgress)(const char *stage, long done, long total, const char *line, void *ctx);
