@@ -21,7 +21,8 @@ CRATE = ROOT / "ps5" / ("xlate-rs" if XLATE_ONLY else "recomp-rs")
 OUT = ROOT / "build" / ("xlate-rs-ps5" if XLATE_ONLY else "recomp-ps5")
 LIB = "libst_xlate_ps5.a" if XLATE_ONLY else "libst_recomp_ps5.a"
 OBJ = "xlate_rs.o" if XLATE_ONLY else "recomp_ps5.o"
-TOOLS = Path("/home/claude/build")
+import paths
+TOOLS = paths.TOOLS
 ENTRY = ("st_xlate_line",) if XLATE_ONLY else ("st_recomp_run", "st_recomp_set_sink")
 
 def run(cmd, **kw):
@@ -38,7 +39,7 @@ def patch_std():
 
 def main():
     patch_std()
-    env = dict(os.environ,
+    env = dict(os.environ, PS5_KIT=str(paths.KIT),   # the zig wrappers in ps5/tools find zig through it
                CARGO_TARGET_X86_64_UNKNOWN_FREEBSD_LINKER=str(TOOLS / "fakeld-freebsd.sh"),
                CC_x86_64_unknown_freebsd=str(TOOLS / "zigcc-freebsd.sh"),
                AR_x86_64_unknown_freebsd=str(TOOLS / "zigar.sh"),

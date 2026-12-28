@@ -6,6 +6,7 @@
 
 static void progress(const char *stage, long done, long total, const char *line, void *ctx) {
     (void)stage, (void)done, (void)total, (void)ctx;
+    if (!line) return;   // a progress count only
     printf("%s\n", line);
     fflush(stdout);
 }

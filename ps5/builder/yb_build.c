@@ -4,7 +4,8 @@
 //   2. lift, every chunk straight to the compilers  st-recomp lift + st_recomp_set_sink; N compile threads (cc1)
 //   3. module glue and RomFS index                  st-recomp build --glue-only: modules.c, romfs_config.h, romfs-index.bin
 //   4. compile the glue and the install-side runtime files (romfs.c, patches.c, ov_zstd.c) against it
-//   5. link: lld -r, then the final -pie link, inputs and outputs in memory (ps5/kit.py's link, as recorded in the kit)
+//   5. link: lld -r of the game objects in groups (read back from objects.pack), then the final -pie link with the
+//      runtime, the groups and the glue; inputs and outputs in memory (ps5/kit.py's link, as recorded in the kit)
 //   6. PS5 module and SELF (ps5link), written as TITLE/eboot.bin with the title's other files from the kit
 //
 // The kit (ps5/builder/kit.py) holds what is the same for every player: the runtime as one relocatable object, the
@@ -174,6 +175,7 @@ typedef struct {
     size_t len;
     void *obj;
     size_t obj_len;
+    long off;     // where the object is in the pack file (game chunks: written there and freed once compiled)
 } Unit;
 
 typedef struct {
@@ -195,9 +197,22 @@ typedef struct {
     const CompileFile *extra;   // layout.h and patches.h from memory
     int nextra;
     Run *run;
+    // the compiled chunks go to one file on the disk (one sequential write: a title's writes of many small files are
+    // slow), each freed once written: no object stays in memory until the link reads its group back
+    FILE *pack;
+    long pack_end;
+    int pack_failed;
+    // the runtime's replacements of guest functions (wraps.txt): which ones the chunks define, found as they come
+    StrList wraps;
+    char *have;
 } Compiler;
 
-#define QUEUE_LIMIT ((size_t)1536 << 20)   // C waiting to be compiled, at most
+// C waiting to be compiled, at most: the lifter waits above it (Pit Stop held all ~0.9 GB of its C; ours is twice that)
+#define QUEUE_LIMIT ((size_t)256 << 20)
+// The game objects are linked relocatably in groups of about this size, each read back from the pack for its link
+#define GROUP_BYTES ((size_t)224 << 20)
+
+static int sym_defined_in(const uint8_t *o, size_t n, const char *name);
 
 static int sink(const char *path, const char *text, size_t len, void *ctx) {
     Compiler *c = ctx;
@@ -252,6 +267,14 @@ static void *compile_thread(void *arg) {
         pthread_mutex_lock(&c->mu);
         c->queued_bytes -= u->len;
         free(u->text), u->text = NULL;
+        if (u->obj) {
+            for (int w = 0; w < c->wraps.n; w++)
+                if (!c->have[w] && sym_defined_in(u->obj, u->obj_len, c->wraps.v[w])) c->have[w] = 1;
+            u->off = c->pack_end;
+            if (fwrite(u->obj, 1, u->obj_len, c->pack) != u->obj_len) c->pack_failed = 1;
+            c->pack_end += (long)u->obj_len;
+            free(u->obj), u->obj = (void *)1;   // written: the link reads it back from the pack
+        }
         if (c->dn == c->dcap) c->dcap = c->dcap ? c->dcap * 2 : 256, c->done = realloc(c->done, sizeof *c->done * (size_t)c->dcap);
         c->done[c->dn++] = u;
         if (u->obj) c->compiled++; else c->failed++;
@@ -411,6 +434,38 @@ int yb_check_dump(const char *kit, const char *nup, const char *work, char *vers
     return ok ? YB_DUMP_OK : YB_DUMP_OLD;
 }
 
+// The title's yatmb.ini with `romfs = value` under [paths] (any earlier romfs line there replaced): the game reads
+// its RomFS from the .nup in place, by the path the title sees
+static int ini_set_romfs(const char *title, const char *value) {
+    char path[1024];
+    snprintf(path, sizeof path, "%s/yatmb.ini", title);
+    size_t n = 0;
+    char *t = slurp(path, &n);
+    size_t cap = n + strlen(value) + 64;
+    char *o = malloc(cap), *w = o;
+    int in_paths = 0, done = 0;
+    const char *line = t ? t : "";
+    while (*line) {
+        const char *nl = strchr(line, '\n');
+        size_t len = nl ? (size_t)(nl - line + 1) : strlen(line);
+        const char *k = line;
+        while (*k == ' ' || *k == '\t') k++;
+        if (*k == '[') {
+            if (in_paths && !done) w += sprintf(w, "romfs = %s\n", value), done = 1;
+            in_paths = !strncmp(k, "[paths]", 7);
+        }
+        int is_romfs = in_paths && !strncmp(k, "romfs", 5) && (k[5] == ' ' || k[5] == '=' || k[5] == '\t');
+        if (!is_romfs) memcpy(w, line, len), w += len;
+        if (len && line[len - 1] != '\n' && !nl) *w++ = '\n';
+        if (in_paths && !done && !strncmp(k, "[paths]", 7)) w += sprintf(w, "romfs = %s\n", value), done = 1;
+        line += len;
+    }
+    if (!done) w += sprintf(w, "\n[paths]\nromfs = %s\n", value);
+    int ok = spit(path, o, (size_t)(w - o));
+    free(o), free(t);
+    return ok;
+}
+
 // ---- the build
 
 int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_t errn) {
@@ -446,6 +501,13 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
         sl_free(&b);
     }
     if (cc1_for(r, &game_driver, "/yb/input.c", &c.cc1, &c.input_at, &c.main_name_at)) return 1;
+    if (!read_args(kit, work, "wraps.txt", &c.wraps)) return fail(r, "the kit has no wraps.txt");
+    c.have = calloc((size_t)c.wraps.n + 1, 1);
+    char pack_path[1024];
+    snprintf(pack_path, sizeof pack_path, "%s/objects.pack", work);
+    c.pack = fopen(pack_path, "w+b");
+    if (!c.pack) return fail(r, "cannot write %s: %s", pack_path, strerror(errno));
+    setvbuf(c.pack, NULL, _IOFBF, 4 << 20);
     int jobs = p->jobs > 0 ? p->jobs : 12;
     pthread_t *th = calloc((size_t)jobs, sizeof *th);
     setenv("ST_FIRST_BASE", "2800000000", 1);   // the PS5 module base (the runtime's ps5-high144 layout)
@@ -477,6 +539,7 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
     }
     if (CANCELLED()) return fail(r, "cancelled");
     if (c.failed) return fail(r, "%ld chunks did not compile; the first: %s", c.failed, c.first_error);
+    if (c.pack_failed || fflush(c.pack)) return fail(r, "writing the objects failed (is the drive full?): %s", strerror(errno));
     size_t game_bytes = 0;
     for (int i = 0; i < c.dn; i++) game_bytes += c.done[i]->obj_len;
     say(r, YB_STEP_COMPILE, c.compiled, c.compiled, "%ld chunks compiled, %zu MiB of objects", c.compiled, game_bytes >> 20);
@@ -529,71 +592,81 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
     size_t pie_len = 0;
     void *pie = NULL;
     {
-        // every object by name in memory
-        StrList inputs = {0};
-        for (int i = 0; i < c.dn; i++) {
-            snprintf(path, sizeof path, "/yb/obj/%d.o", i);
-            lld_mem_input(path, c.done[i]->obj, c.done[i]->obj_len);
-            sl_push(&inputs, path);
+        // the game objects, relocatably in groups: each group's objects read back from the pack, linked into one
+        // object in memory, then freed (the peak is a group and its output, not every object and the whole output)
+        StrList wrap_flags = {0}, fargs = {0}, a = {0};
+        for (int w = 0; w < c.wraps.n; w++) {
+            char f[512];
+            if (c.have[w]) snprintf(f, sizeof f, "--wrap=%s", c.wraps.v[w]);
+            else snprintf(f, sizeof f, "--defsym=__real_%s=0", c.wraps.v[w]);
+            sl_push(&wrap_flags, f);
+        }
+        void *groups[64] = {0};
+        size_t group_len[64] = {0};
+        int ng = 0;
+        char *msgs = NULL;
+        int rc;
+        for (int i0 = 0; i0 < c.dn;) {
+            if (ng == 64) return fail(r, "too many object groups");
+            size_t bytes = 0;
+            int i1 = i0;
+            while (i1 < c.dn && (i1 == i0 || bytes + c.done[i1]->obj_len <= GROUP_BYTES)) bytes += c.done[i1++]->obj_len;
+            void **bufs = calloc((size_t)(i1 - i0), sizeof *bufs);
+            sl_push(&a, "-r");
+            for (int i = i0; i < i1; i++) {
+                Unit *u = c.done[i];
+                bufs[i - i0] = malloc(u->obj_len ? u->obj_len : 1);
+                if (fseek(c.pack, u->off, SEEK_SET) || fread(bufs[i - i0], 1, u->obj_len, c.pack) != u->obj_len)
+                    return fail(r, "reading the objects back failed");
+                snprintf(path, sizeof path, "/yb/obj/%d.o", i);
+                lld_mem_input(path, bufs[i - i0], u->obj_len);
+                sl_push(&a, path);
+            }
+            snprintf(path, sizeof path, "/yb/group%d.o", ng);
+            sl_push(&a, "-o"), sl_push(&a, path);
+            lld_mem_output(path);
+            say(r, YB_STEP_LINK, ng, 0, "relocatable link of objects %d-%d (%zu MiB)", i0, i1 - 1, bytes >> 20);
+            rc = lld_link((const char *const *)a.v, a.n, &msgs);
+            sl_free(&a);
+            if (!rc) groups[ng] = lld_take_output(path, &group_len[ng]);
+            lld_mem_clear();
+            for (int i = 0; i < i1 - i0; i++) free(bufs[i]);
+            free(bufs);
+            if (rc || !groups[ng]) {
+                snprintf(msgs_buf, sizeof msgs_buf, "%s", msgs ? msgs : "");
+                free(msgs);
+                return fail(r, "lld -r: %s", msgs_buf);
+            }
+            free(msgs), msgs = NULL;
+            ng++, i0 = i1;
+            if (CANCELLED()) return fail(r, "cancelled");
+        }
+        fclose(c.pack), c.pack = NULL;
+        remove(pack_path);
+        // the final link: the runtime (rt.o), the groups and the glue where the kit's arguments name /yb/combined.o
+        size_t in_bytes = 0;
+        for (int g = 0; g < ng; g++) {
+            snprintf(path, sizeof path, "/yb/group%d.o", g);
+            lld_mem_input(path, groups[g], group_len[g]);
+            in_bytes += group_len[g];
         }
         for (int i = 0; i < 4; i++) {
             snprintf(path, sizeof path, "/yb/obj/glue%d.o", i);
             lld_mem_input(path, glue[i].obj, glue[i].obj_len);
-            sl_push(&inputs, path);
         }
-        // the runtime's replacements of guest functions this game has (link_game.py's wraps)
-        StrList wraps = {0}, rargs = {0}, fargs = {0};
-        if (!read_args(kit, work, "wraps.txt", &wraps)) return fail(r, "the kit has no wraps.txt");
-        StrList wrap_flags = {0}, defsyms = {0};
-        for (int w = 0; w < wraps.n; w++) {
-            int have = 0;
-            for (int i = 0; i < c.dn && !have; i++) have = sym_defined_in(c.done[i]->obj, c.done[i]->obj_len, wraps.v[w]);
-            char f[512];
-            if (have) {
-                snprintf(f, sizeof f, "--wrap=%s", wraps.v[w]), sl_push(&wrap_flags, f);
-                snprintf(f, sizeof f, "__wrap_%s", wraps.v[w]), sl_push(&defsyms, f);   // kept through -r (-u)
-            } else {
-                snprintf(f, sizeof f, "--defsym=__real_%s=0", wraps.v[w]), sl_push(&wrap_flags, f);
-            }
-        }
-        sl_free(&wraps);
-        // relocatable link
-        if (!read_args(kit, work, "link_r.args", &rargs)) return fail(r, "the kit has no link_r.args");
-        StrList a = {0};
-        for (int i = 0; i < rargs.n; i++) {
-            if (!strcmp(rargs.v[i], "@KEEP")) { for (int k = 0; k < defsyms.n; k++) sl_push(&a, "-u"), sl_push(&a, defsyms.v[k]); }
-            else if (!strcmp(rargs.v[i], "@GAME")) { for (int k = 0; k < inputs.n; k++) sl_push(&a, inputs.v[k]); }
-            else sl_push(&a, rargs.v[i]);
-        }
-        sl_push(&a, "-o"), sl_push(&a, "/yb/combined.o");
-        lld_mem_output("/yb/combined.o");
-        say(r, YB_STEP_LINK, 0, 2, "relocatable link of %d objects", inputs.n + 1);
-        char *msgs = NULL;
-        int rc = lld_link((const char *const *)a.v, a.n, &msgs);
-        sl_free(&a);
-        if (rc) {
-            snprintf(msgs_buf, sizeof msgs_buf, "%s", msgs ? msgs : "");
-            free(msgs);
-            return fail(r, "lld -r: %s", msgs_buf);
-        }
-        free(msgs);
-        size_t comb_len = 0;
-        void *comb = lld_take_output("/yb/combined.o", &comb_len);
-        if (!comb) return fail(r, "lld -r wrote nothing");
-        // the game objects are in the combined one now
-        for (int i = 0; i < c.dn; i++) free(c.done[i]->obj), c.done[i]->obj = NULL;
-        for (int i = 0; i < 4; i++) free(glue[i].obj), glue[i].obj = NULL;
-        lld_mem_clear();
-        lld_mem_input("/yb/combined.o", comb, comb_len);
-        // final link
         if (!read_args(kit, work, "link_final.args", &fargs)) return fail(r, "the kit has no link_final.args");
         for (int i = 0; i < fargs.n; i++) {
             if (!strcmp(fargs.v[i], "@WRAPS")) { for (int k = 0; k < wrap_flags.n; k++) sl_push(&a, wrap_flags.v[k]); }
-            else sl_push(&a, fargs.v[i]);
+            else if (!strcmp(fargs.v[i], "/yb/combined.o")) {
+                char *rt = expand("{kit}/link/rt.o", kit, work);
+                sl_push(&a, rt), free(rt);
+                for (int g = 0; g < ng; g++) snprintf(path, sizeof path, "/yb/group%d.o", g), sl_push(&a, path);
+                for (int k = 0; k < 4; k++) snprintf(path, sizeof path, "/yb/obj/glue%d.o", k), sl_push(&a, path);
+            } else sl_push(&a, fargs.v[i]);
         }
         sl_push(&a, "-o"), sl_push(&a, "/yb/pie.elf");
         lld_mem_output("/yb/pie.elf");
-        say(r, YB_STEP_LINK, 1, 2, "final link (%zu MiB in)", comb_len >> 20);
+        say(r, YB_STEP_LINK, ng, ng + 1, "final link (%zu MiB of game objects in)", in_bytes >> 20);
         msgs = NULL;
         rc = lld_link((const char *const *)a.v, a.n, &msgs);
         sl_free(&a);
@@ -605,10 +678,11 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
         free(msgs);
         pie = lld_take_output("/yb/pie.elf", &pie_len);
         lld_mem_clear();
-        free(comb);
-        sl_free(&inputs), sl_free(&wrap_flags), sl_free(&defsyms), sl_free(&rargs), sl_free(&fargs);
+        for (int g = 0; g < ng; g++) free(groups[g]);
+        for (int i = 0; i < 4; i++) free(glue[i].obj), glue[i].obj = NULL;
+        sl_free(&wrap_flags), sl_free(&fargs);
         if (!pie) return fail(r, "lld wrote nothing");
-        say(r, YB_STEP_LINK, 2, 2, "linked: %zu MiB", pie_len >> 20);
+        say(r, YB_STEP_LINK, ng + 1, ng + 1, "linked: %zu MiB", pie_len >> 20);
     }
     sl_free(&glue_objs_names);
 
@@ -637,19 +711,20 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
         if (!self) return fail(r, "ps5link self: %s", e);
         mkdirs(p->title);
         say(r, YB_STEP_INSTALL, 0, 0, "PS5 module and SELF written");
-        // the builder's own eboot is kept as builder/builder.bin: put back as eboot.bin, it builds again (an update)
-        snprintf(path, sizeof path, "%s/builder/builder.bin", p->title);
-        char cur[1024];
+        // the running eboot is this builder: kept as builder/builder.bin (replacing an older one), so L1+R1 at the
+        // game's start can bring it back (runtime/platform_ps5/ps5_rebuild.c). A test title without builder/ keeps none.
+        snprintf(path, sizeof path, "%s/builder", p->title);
+        char cur[1024], keep[1024];
         snprintf(cur, sizeof cur, "%s/eboot.bin", p->title);
-        if (access(path, R_OK) && !access(cur, R_OK)) {
-            char b[1024];
-            snprintf(b, sizeof b, "%s/builder", p->title);
-            if (!access(b, F_OK) && rename(cur, path)) say(r, YB_STEP_INSTALL, 0, 0, "could not keep the builder's eboot");
-        }
+        snprintf(keep, sizeof keep, "%s/builder/builder.bin", p->title);
+        if (!access(path, F_OK) && !access(cur, R_OK) && rename(cur, keep))
+            say(r, YB_STEP_INSTALL, 0, 0, "could not keep the builder's eboot: %s", strerror(errno));
         snprintf(path, sizeof path, "%s/eboot.bin", p->title);
         if (!spit(path, self, self_len)) return free(self), fail(r, "cannot write %s", path);
         free(self);
         say(r, YB_STEP_INSTALL, 1, 2, "wrote %s (%zu MiB)", path, self_len >> 20);
+        snprintf(path, sizeof path, "%s/builder/game.bin", p->title);
+        if (!access(path, F_OK)) remove(path);   // the game this build replaces, kept by L1+R1: not needed now
         // romfs-index.bin next to the eboot, and the ExeFS the runtime reads (/app0/exefs)
         size_t n;
         snprintf(path, sizeof path, "%s/romfs-index.bin", work);
@@ -659,6 +734,15 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
         if (!idx && access(p->nup, R_OK)) say(r, YB_STEP_INSTALL, 1, 2, "no RomFS index (no .nup at %s: a test build)", p->nup);
         else if (!idx || !spit(dst, idx, n)) return free(idx), fail(r, "cannot install romfs-index.bin");
         free(idx);
+        // the RomFS: the .nup in place, by /app0/... when it is in the title folder (it moves with the title)
+        {
+            char rom[1200];
+            size_t tl = strlen(p->title);
+            if (!strncmp(p->nup, p->title, tl) && p->nup[tl] == '/') snprintf(rom, sizeof rom, "/app0%s", p->nup + tl);
+            else snprintf(rom, sizeof rom, "%s", p->nup);
+            if (!ini_set_romfs(p->title, rom)) return fail(r, "cannot write the title's yatmb.ini");
+            say(r, YB_STEP_INSTALL, 1, 2, "yatmb.ini: romfs = %s", rom);
+        }
         snprintf(dst, sizeof dst, "%s/exefs", p->title);
         mkdirs(dst);
         const char *names[] = {"main", "rtld", "subsdk0", "subsdk1", "subsdk2", "subsdk3", "sdk", "main.npdm"};

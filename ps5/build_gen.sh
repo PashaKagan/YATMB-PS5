@@ -1,7 +1,8 @@
 #!/bin/bash
 # Compile the lifted game C for the PS5 (as Pit Stop's player builder: zig cc x86_64-freebsd, -O1).
-K=${PS5_KIT:-/home/claude/ps5kit/x/mkw-pit-stop-0.5.0/setup}
-GEN=${1:-/home/claude/game/gen}; OUT=${2:-/home/claude/build/gen-obj}; RT=${3:-/home/claude/build/rt-src}
+eval "$(python3 "$(dirname "$0")/paths.py" --sh)"
+K=$PS5_KIT
+GEN=${1:-$PS5_GAME/gen}; OUT=${2:-$PS5_WORK/gen-obj}; RT=${3:-$PS5_WORK/rt-src}
 mkdir -p "$OUT"
 find "$GEN" -name '*.c' | sort | xargs -P ${JOBS:-2} -I{} bash -c '
   src={}; rel=${src#'"$GEN"'/}; obj='"$OUT"'/${rel//\//_}.o

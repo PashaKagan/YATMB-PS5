@@ -5,7 +5,7 @@
 Everything ps5/link_game.py and ps5/kit.py's link do that does not depend on the game, recorded for the console:
 
   rt.o (link/)        the runtime (build/rt2 objects without the install-side files and modules.c) and the shader
-                      translator (build/xlate-ps5/xlate_aot.o), as one relocatable object
+                      translator (build/xlate-rs-ps5/xlate_rs.o, st-sm86-spirv), as one relocatable object
   install/            romfs.c, patches.c, ov_zstd.c: compiled on the console against the game's generated headers
   include/            the runtime's headers (rt/), the SDK's (sdk/), the extra dependencies' (deps/), clang's (clang/)
   link/               the link inputs: app_crt.o, RADV (debug info stripped), libc++, the dependencies, linker
@@ -26,15 +26,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import kit as K
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-RT_SRC = Path(os.environ.get("PS5_RT", "/home/claude/build/rt-src"))
-RT_OBJ = Path(os.environ.get("PS5_OBJ", "/home/claude/build/rt2"))
-XLATE = ROOT / "build/xlate-ps5/xlate_aot.o"
+import paths
+RT_SRC = paths.get("PS5_RT", paths.WORK / "rt-src")
+RT_OBJ = paths.get("PS5_OBJ", paths.WORK / "rt2")
 XLATE_RS = ROOT / "build/xlate-rs-ps5/xlate_rs.o"
-CLANG_INC = Path(os.environ.get("CLANG_RESOURCE", "/home/claude/llvm/host/lib/clang/21/include"))
+CLANG_INC = paths.get("CLANG_RESOURCE", paths.LLVM / "host/lib/clang/21/include")
 INSTALL_SIDE = ("romfs.c", "patches.c", "ov_zstd.c")
 HEAP_GUARD_WRAPS = ["linear_context_with_opts", "ps5_heap_malloc", "ps5_heap_calloc", "ps5_heap_memalign",
                     "ps5_heap_realloc", "ps5_heap_free", "ps5_heap_usable_size", "ps5_heap_owns"]
-DEPS = [Path("/home/claude/build/openh264/libopenh264dec.a")] + [K.B / "lib" / l for l in ("libopus.a", "libvpx.a", "libzstd.a")]
+DEPS = [paths.WORK / "openh264/libopenh264dec.a"] + [K.B / "lib" / l for l in ("libopus.a", "libvpx.a", "libzstd.a")]
 
 
 def run(cmd):
@@ -75,7 +75,7 @@ def main():
             if " __wrap_f_" in l:
                 wraps.add(l.split()[-1][len("__wrap_"):])
     run([*K.LD, "-r", *(a for w in sorted(wraps) for a in ("-u", f"__wrap_{w}")),
-         *(a for w in HEAP_GUARD_WRAPS for a in ("-u", f"__wrap_{w}")), *objs, XLATE, XLATE_RS, "-o", out / "link/rt.o"])
+         *(a for w in HEAP_GUARD_WRAPS for a in ("-u", f"__wrap_{w}")), *objs, XLATE_RS, "-o", out / "link/rt.o"])
     (out / "wraps.txt").write_text("".join(f"{w}\n" for w in sorted(wraps)))
 
     # sources and headers
@@ -142,12 +142,15 @@ def main():
     write_args(out / "build.txt", ["chunks=790", "seconds_typical=2400"])
 
     # the title's other files (from the last PC-made title folder)
-    title = Path(os.environ.get("PS5_TITLE", "/home/claude/build/PPSA99260"))
+    title = paths.get("PS5_TITLE", paths.WORK / "PPSA99260")
     shutil.copytree(title / "sce_sys", out / "title/sce_sys")
     shutil.copytree(title / "sce_module", out / "title/sce_module")
-    for extra in ("pic0.dds",):
-        if (ROOT / "ps5" / extra).is_file():
-            shutil.copy2(ROOT / "ps5" / extra, out / "title/sce_sys" / extra)
+    # the dashboard's backdrop (ps5/pic0.dds, BC7 3840x2160): pic0, pic1 and pic2 alike, as the console's appmeta has them
+    if not (ROOT / "ps5/pic0.dds").is_file():
+        subprocess.run([sys.executable, str(ROOT / "ps5/tools/make_backdrop.py")], check=True)
+    if (ROOT / "ps5/pic0.dds").is_file():
+        for name in ("pic0.dds", "pic1.dds", "pic2.dds"):
+            shutil.copy2(ROOT / "ps5/pic0.dds", out / "title/sce_sys" / name)
     # the ini for a title built on the console: the RomFS is the .nup the build used (modules.c's default), and there
     # is no PC shader cache to match (no xlate_id: the title's translator names its own cache keys)
     ini = [l for l in (ROOT / "ps5/yatmb.ini").read_text().splitlines()
@@ -155,6 +158,8 @@ def main():
     # and every shader the title has recorded in play (shader-programs.bin / shader-answers.bin) is translated in the
     # background at start (boot.c prewarm_main), so a scene seen once never stutters again after a rebuild
     ini.append("test_prepare_shaders = 1")
+    if ini and ini[0].startswith("#"):
+        ini[0] = "# Yoshi and the Mysterious Book, PS5 (built on the console; the build writes romfs below)"
     (out / "title/yatmb.ini").write_text("\n".join(ini) + "\n")
     size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file())
     print(f"kit in {out}: {size >> 20} MiB, {len(wraps)} wrap candidates")

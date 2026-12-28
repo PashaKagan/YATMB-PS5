@@ -581,6 +581,7 @@ int main(int argc, char **argv) {
     setvbuf(stderr, NULL, _IONBF, 0);
     plat_crash_hook(crash_handler);
 #if defined(__PROSPERO__)
+    { extern void ps5_rebuild_check(void); ps5_rebuild_check(); }   // L1+R1 at start: the on-console builder back
     { extern void ps5_xlate_selftest_start(void); ps5_xlate_selftest_start(); }   // XLATE_SELFTEST=1: the in-title translator
 #endif
     parse_trace();

@@ -4,7 +4,8 @@ from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, str(Path(__file__).parent))
 import kit
-SRC = Path("/home/claude/deps/openh264"); OUT = Path("/home/claude/build/openh264"); OUT.mkdir(parents=True, exist_ok=True)
+import paths
+SRC = paths.DEPS / "openh264"; OUT = paths.WORK / "openh264"; OUT.mkdir(parents=True, exist_ok=True)
 files = sorted((SRC / "codec/decoder/core/src").glob("*.cpp")) + sorted((SRC / "codec/decoder/plus/src").glob("*.cpp")) \
       + sorted((SRC / "codec/common/src").glob("*.cpp"))
 inc = [f"-I{SRC / p}" for p in ("codec/api/wels", "codec/api", "codec/common/inc", "codec/decoder/core/inc", "codec/decoder/plus/inc")]

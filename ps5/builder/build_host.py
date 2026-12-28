@@ -1,5 +1,5 @@
 """Build and run the builder on the PC: the console's yb_build.c with the host's clang and lld libraries (the same
-LLVM 21.1.8 source and patches, built for the PC in /home/claude/llvm/hostlibs) and st-recomp built for the PC.
+LLVM 21.1.8 source and patches, built for the PC in PS5_LLVM/hostlibs by ps5/tools/build_llvm.sh) and st-recomp built for the PC.
 
   python ps5/builder/build_host.py [--run EXEFS] [--jobs N]
 
@@ -10,7 +10,9 @@ import argparse, os, subprocess, sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-LLVM = Path(os.environ.get("PS5_LLVM", "/home/claude/llvm"))
+sys.path.insert(0, str(HERE.parent))
+import paths
+LLVM = paths.LLVM
 OUT = ROOT / "build/builder-host"
 
 
@@ -47,7 +49,7 @@ def main():
     if a.run:
         title = ROOT / "build/host-title"
         run([exe, ROOT / "build/builder-kit", a.run, "/nonexistent/yoshi.nup", ROOT / "build/host-work", title, str(a.jobs)])
-        pc = Path("/home/claude/build/PPSA99260/eboot.bin")
+        pc = paths.WORK / "PPSA99260/eboot.bin"
         print(f"host-built eboot {(title / 'eboot.bin').stat().st_size} bytes, PC build {pc.stat().st_size}")
 
 

@@ -6,10 +6,11 @@ sys.path.insert(0, str(Path(__file__).parent))
 import kit
 
 ROOT = Path(__file__).resolve().parent.parent
-RT = Path(os.environ.get("PS5_RT", str(ROOT / "runtime")))
-OUT = Path(os.environ.get("PS5_OBJ", "/home/claude/build/rt"))
-GENS = [Path(p) for p in os.environ.get("PS5_GEN", "/home/claude/survey").split(":")]   # layout.h, patches.h, romfs_config.h, modules.c
-TEMPLATE = Path(os.environ.get("PS5_TEMPLATE", "/home/claude/deps/PS5_VulkanTemplate"))
+RT = Path(os.environ.get("PS5_RT", str(ROOT / "runtime")))  # normally WORK/rt-src (ps5/rebase_runtime.py)
+import paths
+OUT = paths.get("PS5_OBJ", paths.WORK / "rt2")
+GENS = [Path(p) for p in os.environ.get("PS5_GEN", f"{paths.GAME / 'gen'}:{paths.GAME / 'ps5gen'}").split(":")]   # layout.h, patches.h, romfs_config.h, modules.c
+TEMPLATE = paths.get("PS5_TEMPLATE", paths.DEPS / "PS5_VulkanTemplate")
 SKIP_TOP = lambda n: (n.rsplit(".", 1)[0].endswith("_win") or n in {"win32.c"})
 EXCLUDE = set(os.environ.get("PS5_EXCLUDE", "").split(",")) - {""}
 
@@ -26,7 +27,7 @@ COMMON = ["-fPIC", "-fno-strict-aliasing", "-ffunction-sections", "-fdata-sectio
           "-D__PROSPERO__", "-DMKW_PS5_NATIVE", "-DYATMB_PS5", "-femulated-tls", "-fno-plt", "-Dvk_sync_finish=yatmb_vk_sync_finish", "-DVK_NO_PROTOTYPES", "-include", str(kit.DEPS_INC / "volk.h"),
           "-DIMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS", "-fno-jump-tables", *kit.SYS_INC,
           *(f"-I{g}" for g in GENS), f"-I{RT / 'platform_ps5'}", f"-I{RT}", f"-I{RT / 'third_party'}", f"-I{RT / 'third_party/imgui'}",
-          f"-I{TEMPLATE / 'ps5/src'}", f"-I{RT / 'third_party/eglantine'}", f"-I{RT / 'third_party/fidelityfx'}", f"-I{RT / 'third_party/xess/inc'}", "-I/home/claude/deps/openh264/codec/api"]
+          f"-I{TEMPLATE / 'ps5/src'}", f"-I{RT / 'third_party/eglantine'}", f"-I{RT / 'third_party/fidelityfx'}", f"-I{RT / 'third_party/xess/inc'}", f"-I{paths.DEPS / 'openh264/codec/api'}"]
 CXXINC = ["-isystem", str(kit.B / "sdk_include/c++/v1")]
 
 def one(src: Path):

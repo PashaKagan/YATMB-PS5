@@ -2,11 +2,12 @@
 import hashlib, json, os, shutil, subprocess, sys
 from pathlib import Path
 
-KIT = Path(os.environ.get("PS5_KIT", "/home/claude/ps5kit/x/mkw-pit-stop-0.5.0/setup"))
+import paths
+KIT = paths.KIT
 B = KIT / "ps5-bundle"
 ZIG = KIT / "zig/zig"
 ZINC = KIT / "zig/lib/include"
-DEPS_INC = Path(os.environ.get("PS5_DEPS_INC", "/home/claude/deps/inc"))
+DEPS_INC = paths.get("PS5_DEPS_INC", paths.DEPS / "inc")
 CC = [str(ZIG), "clang", "-target", "x86_64-sie-ps5", "-march=znver2"]
 GEN_CC = [str(ZIG), "cc", "-target", "x86_64-freebsd", "-mcpu=znver2"]   # lifted code, as Pit Stop's player builder
 CXX = [str(ZIG), "clang", "--driver-mode=g++", "-target", "x86_64-sie-ps5", "-march=znver2"]

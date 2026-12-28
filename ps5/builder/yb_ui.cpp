@@ -138,6 +138,7 @@ struct Ui {
     std::string nup;    // the chosen file
     std::map<std::string, Verdict> verdicts;   // by full path, under lock
     std::string scanning;                      // the file the worker is checking ("" when none)
+    bool game_kept = false;   // builder/game.bin: the game this builder replaced (L1+R1 at the game's start)
     int64_t free = -1;
     // shared with the worker thread (check or build)
     pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -303,6 +304,18 @@ void start_build() {
     g.state = spawn(build_thread) ? RUN : FAILED;
 }
 
+// L1+R1 brought the builder back over a built game: put the game back as it was, keep the builder for later
+bool back_to_game() {
+    std::string t = g.p->title, eb = t + "/eboot.bin", bb = t + "/builder/builder.bin", gb = t + "/builder/game.bin";
+    if (rename(eb.c_str(), bb.c_str())) return yb_log("[ui] cannot keep the builder: %s", strerror(errno)), false;
+    if (rename(gb.c_str(), eb.c_str())) {
+        rename(bb.c_str(), eb.c_str());
+        return yb_log("[ui] cannot put the game back: %s", strerror(errno)), false;
+    }
+    yb_notify("Yoshi: the game is back as it was. Start it again to play.");
+    return true;
+}
+
 // ---- drawing
 const ImVec4 GREEN(0.45f, 0.86f, 0.36f, 1), TEXT(0.94f, 0.96f, 0.98f, 1), SOFT(0.70f, 0.76f, 0.84f, 1),
     GOLD(0.98f, 0.80f, 0.25f, 1), BAD(0.98f, 0.42f, 0.38f, 1);
@@ -374,7 +387,8 @@ void draw(float W, float H) {
         } else {
             ImGui::TextColored(SOFT, "The dump is one .nup: the base game with update 1.0.2 merged.");
         }
-        hint("Cross: open / choose    Circle: back    L1 / R1: page");
+        if (g.game_kept) hint("Cross: open / choose    Circle: back    L1 / R1: page    Triangle: back to the game, no rebuild");
+        else hint("Cross: open / choose    Circle: back    L1 / R1: page");
         break;
     }
     case CHECK: {
@@ -472,7 +486,7 @@ void draw(float W, float H) {
         ImGui::PushTextWrapPos(0);
         ImGui::Text("Built in %s. Close this title and start Yoshi and the Mysterious Book again from the home "
                     "screen to play.", mmss(g.t_end - g.t0).c_str());
-        ImGui::TextColored(SOFT, "The builder is kept in the title folder as builder/builder.bin for a rebuild.");
+        ImGui::TextColored(SOFT, "To rebuild later, hold L1 + R1 while the game starts.");
         ImGui::PopTextWrapPos();
         hint("Cross: exit");
         break;
@@ -502,6 +516,7 @@ int input(uint32_t pressed, uint32_t held, int ly) {
             if (g.hold == 0 || (g.hold > 24 && g.hold % 5 == 0)) step = dir;
             g.hold++;
         } else g.hold = 0;
+        if ((pressed & B_TRIANGLE) && g.game_kept && back_to_game()) return 1;
         if (pressed & B_L1) step = -10;
         if (pressed & B_R1) step = 10;
         if (step && !g.entries.empty()) {
@@ -812,6 +827,7 @@ extern "C" int yb_ui_run(const YbUiParams *p) {
     vi.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
     if (!ImGui_ImplVulkan_Init(&vi)) return yb_log("[ui] ImGui Vulkan init failed"), -1;
 
+    g.game_kept = access((std::string(p->title) + "/builder/game.bin").c_str(), R_OK) == 0;
     // open the picker on the dump found at start, with it selected
     if (p->found && *p->found) {
         std::string f = p->found, dir = f.substr(0, f.rfind('/')), name = f.substr(f.rfind('/') + 1);

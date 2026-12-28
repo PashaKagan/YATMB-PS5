@@ -5,3 +5,4 @@ xlate_lib/bin/
 xlate_lib/obj/
 xlate_lib/out/
 __pycache__/
+paths.local

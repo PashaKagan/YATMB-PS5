@@ -2,7 +2,7 @@
 
   python ps5/builder/build_title.py --out build/PPSA99260-builder
 
-Needs: LLVM 21.1.8 cross-built for the PS5 (/home/claude/llvm/ps5, Pit Stop's patches; its clang and lld libraries),
+Needs: LLVM 21.1.8 cross-built for the PS5 (PS5_LLVM/ps5 from ps5/tools/build_llvm.sh, Pit Stop's patches; its clang and lld libraries),
 build/recomp-ps5/recomp_ps5.o (ps5/build_recomp_ps5.py) and the kit (ps5/builder/kit.py, copied to builder/kit).
 The eboot has no game: yb_ui.cpp shows the picker, the version check and the progress (Dear ImGui on RADV),
 yb_build.c builds the game into the title folder and replaces this eboot with the game's.
@@ -14,10 +14,11 @@ sys.path.insert(0, str(HERE.parent))
 import kit as K
 
 ROOT = HERE.parent.parent
-LLVM = Path(os.environ.get("PS5_LLVM", "/home/claude/llvm"))
+import paths
+LLVM = paths.LLVM
 RECOMP = ROOT / "build/recomp-ps5/recomp_ps5.o"
-KIT_DIR = ROOT / "build/builder-kit"
-PS5LINK = Path(os.environ.get("PS5LINK", "/tmp/ps5link/ps5link"))
+KIT_DIR = paths.get("PS5_BUILDER_KIT", ROOT / "build/builder-kit")
+PS5LINK = paths.get("PS5LINK", paths.WORK / "ps5link/ps5link")
 
 
 def run(cmd, **kw):
@@ -29,6 +30,15 @@ def run(cmd, **kw):
 
 
 AGC = [K.B / "lib/libSceAgc.so", K.B / "lib/libSceAgcDriver.so"]
+
+
+def ps5link_tool():
+    """The PC side of ps5link (Pit Stop's ps5link/main.c over the same module.c/self.c the console builder links)."""
+    if not PS5LINK.is_file():
+        PS5LINK.parent.mkdir(parents=True, exist_ok=True)
+        src = HERE / "ps5link"
+        run(["cc", "-O2", "-std=gnu11", *(src / f for f in ("main.c", "module.c", "self.c", "sha1.c", "sha256.c")),
+             "-o", PS5LINK])
 
 
 def main():
@@ -84,6 +94,7 @@ def main():
          "--start-group", *(K.B / "lib" / l for l in K.CXX_LIBS), "--end-group", "--as-needed",
          *sorted((K.B / "sdk_lib").glob("*.so")), "-o", pie])
     out.mkdir(parents=True, exist_ok=True)
+    ps5link_tool()
     elf = work / "eboot.elf"
     run([PS5LINK, "link", "--in", pie, "--out", elf, "--stub-dir", K.B / "sdk_lib",
          *(a for s in AGC for a in ("--stub", s)), "--module-sdk", "0x02000009", "--companion-sdk", "0x08050001", "--file-name", "eboot.elf"])
@@ -92,8 +103,7 @@ def main():
     for d in ("sce_sys", "sce_module"):
         shutil.rmtree(out / d, ignore_errors=True)
         shutil.copytree(KIT_DIR / "title" / d, out / d)
-    if not (out / "yatmb.ini").exists():
-        shutil.copy2(KIT_DIR / "title/yatmb.ini", out / "yatmb.ini")
+    shutil.copy2(KIT_DIR / "title/yatmb.ini", out / "yatmb.ini")
     shutil.rmtree(out / "builder/kit", ignore_errors=True)
     shutil.copytree(KIT_DIR, out / "builder/kit")
     shutil.copy2(ROOT / "runtime/ui/fonts/Roboto-Medium.ttf", out / "builder/Roboto-Medium.ttf")
