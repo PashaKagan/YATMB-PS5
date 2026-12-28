@@ -20,7 +20,7 @@ Everything ps5/link_game.py and ps5/kit.py's link do that does not depend on the
   title/              sce_sys (param.json, icons, backdrop), sce_module/libc.prx, yatmb.ini
 One argument per line; {kit} and {work} are the kit's and the build's folders on the console.
 """
-import argparse, os, shutil, subprocess, sys
+import argparse, json, os, shutil, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import kit as K
@@ -156,12 +156,20 @@ def main():
     title = paths.get("PS5_TITLE", paths.WORK / "PPSA99260")
     shutil.copytree(title / "sce_sys", out / "title/sce_sys")
     shutil.copytree(title / "sce_module", out / "title/sce_module")
-    # the dashboard's backdrop (ps5/pic0.dds, BC7 3840x2160): pic0, pic1 and pic2 alike, as the console's appmeta has them
+    # the dashboard's backdrop (ps5/pic0.dds, BC7 3840x2160)
     if not (ROOT / "ps5/pic0.dds").is_file():
         subprocess.run([sys.executable, str(ROOT / "ps5/tools/make_backdrop.py")], check=True)
     if (ROOT / "ps5/pic0.dds").is_file():
-        for name in ("pic0.dds", "pic1.dds", "pic2.dds"):
+        for name in ("pic0.dds", "pic1.dds"):
             shutil.copy2(ROOT / "ps5/pic0.dds", out / "title/sce_sys" / name)
+    # as RecompStore's title, whose backdrop shows: pic0.dds and pic1.dds alone (no pic0.png, no pic2), and
+    # attribute3 0x80040 in param.json (the value RecompStore 4.0 ships; ours had 0 and showed no backdrop)
+    for extra in ("pic0.png", "pic2.dds"):
+        (out / "title/sce_sys" / extra).unlink(missing_ok=True)
+    pj = out / "title/sce_sys/param.json"
+    p = json.loads(pj.read_text())
+    p["attribute3"] = 0x80040
+    pj.write_text(json.dumps(p, indent=2))
     # the ini for a title built on the console: the RomFS is the .nup the build used (modules.c's default), and there
     # is no PC shader cache to match (no xlate_id: the title's translator names its own cache keys)
     ini = [l for l in (ROOT / "ps5/yatmb.ini").read_text().splitlines()
