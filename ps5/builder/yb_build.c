@@ -294,33 +294,21 @@ static void *compile_thread(void *arg) {
 }
 
 // The cc1 arguments for `driver_args` with a placeholder input; input_at and main_name_at point at the slots to fill.
-static int cc1_for(Run *r, const StrList *driver_args, const char *placeholder, StrList *out, int *input_at,
+// The cc1 arguments for one kind of file, with the input at *input_at and the name after -main-file-name at
+// *main_name_at: read from the kit (cc1_NAME.args, made on the PC by clang's driver, ps5/builder/kit.py), so the
+// console runs cc1 alone, as Pit Stop's builder does. clang's driver inside the title crashed it (2026-12-28).
+static int cc1_for(Run *r, const char *kit, const char *work, const char *name, StrList *out, int *input_at,
                    int *main_name_at) {
-    StrList a = {0};
-    for (int i = 0; i < driver_args->n; i++) sl_push(&a, driver_args->v[i]);
-    sl_push(&a, "-c");
-    sl_push(&a, placeholder);
-    sl_push(&a, "-o");
-    sl_push(&a, "/dev/null");
-    int n = 0;
-    char *diag = NULL;
-    char **cc1 = cc1_driver_args((const char *const *)a.v, a.n, &n, &diag);
-    sl_free(&a);
-    if (!cc1) {
-        int rc = fail(r, "clang driver: %s", diag ? diag : "no cc1 job");
-        free(diag);
-        return rc;
-    }
-    free(diag);
+    char file[128];
+    snprintf(file, sizeof file, "cc1_%s.args", name);
+    if (!read_args(kit, work, file, out)) return fail(r, "the kit has no %s", file);
     *input_at = *main_name_at = -1;
-    for (int i = 0; i < n; i++) {
-        if (!strcmp(cc1[i], placeholder)) *input_at = out->n;
-        if (i && !strcmp(cc1[i - 1], "-main-file-name")) *main_name_at = out->n;
-        sl_push(out, cc1[i]);
-        free(cc1[i]);
+    for (int i = 0; i < out->n; i++) {
+        if (!strcmp(out->v[i], "/yb/input.c")) *input_at = i;
+        if (i && !strcmp(out->v[i - 1], "-main-file-name")) *main_name_at = i;
     }
-    free(cc1);
-    if (*input_at < 0) return fail(r, "clang driver: no input in the cc1 job");
+    if (*input_at < 0) return fail(r, "%s names no input (/yb/input.c)", file);
+    say(r, YB_STEP_COMPILE, 0, 0, "compiler flags for %s: %d arguments", name, out->n);
     return 0;
 }
 
@@ -499,8 +487,6 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
     if (CANCELLED()) return fail(r, "cancelled");
 
     // 2. lift into the compilers
-    StrList game_driver = {0};
-    if (!read_args(kit, work, "cc_game.args", &game_driver)) return fail(r, "the kit has no cc_game.args");
     Compiler c = {0};
     pthread_mutex_init(&c.mu, NULL), pthread_cond_init(&c.more, NULL), pthread_cond_init(&c.room, NULL);
     c.run = r;
@@ -511,7 +497,7 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
             for (int i = 0; i < b.n; i++) if (!strncmp(b.v[i], "chunks=", 7)) c.expected = atol(b.v[i] + 7);
         sl_free(&b);
     }
-    if (cc1_for(r, &game_driver, "/yb/input.c", &c.cc1, &c.input_at, &c.main_name_at)) return 1;
+    if (cc1_for(r, kit, work, "game", &c.cc1, &c.input_at, &c.main_name_at)) return 1;
     if (!read_args(kit, work, "wraps.txt", &c.wraps)) return fail(r, "the kit has no wraps.txt");
     c.have = calloc((size_t)c.wraps.n + 1, 1);
     char pack_path[1024];
@@ -528,9 +514,11 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
         pthread_attr_t at;
         pthread_attr_init(&at);
         pthread_attr_setstacksize(&at, 16u << 20);   // clang recurses deeply on the bigger functions
-        pthread_create(&th[i], &at, compile_thread, &c);
+        int e = pthread_create(&th[i], &at, compile_thread, &c);
         pthread_attr_destroy(&at);
+        if (e) return fail(r, "could not start compile thread %d (%d)", i, e);
     }
+    say(r, YB_STEP_COMPILE, 0, c.expected, "%d compile threads started", jobs);
     {
         StrList a = {0};
         char j[16];
@@ -576,10 +564,9 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
     StrList glue_objs_names = {0};
     Unit glue[4] = {0};
     {
-        StrList rt_driver = {0}, rt_cc1 = {0};
-        if (!read_args(kit, work, "cc_rt.args", &rt_driver)) return fail(r, "the kit has no cc_rt.args");
+        StrList rt_cc1 = {0};
         int rt_in, rt_main;
-        if (cc1_for(r, &rt_driver, "/yb/input.c", &rt_cc1, &rt_in, &rt_main)) return 1;
+        if (cc1_for(r, kit, work, "rt", &rt_cc1, &rt_in, &rt_main)) return 1;
         const char *files[4][2] = {{"modules.c", "{work}"}, {"romfs.c", "{kit}/install"}, {"patches.c", "{kit}/install"},
                                    {"ov_zstd.c", "{kit}/install"}};
         for (int i = 0; i < 4; i++) {
@@ -593,7 +580,7 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
             if (!glue[i].obj) return fail(r, "%s", c.first_error);
             free(glue[i].text), glue[i].text = NULL;
         }
-        sl_free(&rt_driver), sl_free(&rt_cc1);
+        sl_free(&rt_cc1);
         say(r, YB_STEP_GLUE, 4, 4, "glue and install-side runtime compiled");
         if (CANCELLED()) return fail(r, "cancelled");
     }
@@ -771,6 +758,6 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
     for (int i = 0; i < c.dn; i++) free(c.done[i]->path), free(c.done[i]);
     free(c.done), free(c.q);
     for (int i = 0; i < 4; i++) free(glue[i].path);
-    sl_free(&c.cc1), sl_free(&game_driver);
+    sl_free(&c.cc1);
     return 0;
 }

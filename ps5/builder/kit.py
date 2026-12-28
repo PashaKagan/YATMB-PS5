@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import kit as K
 
 ROOT = Path(__file__).resolve().parent.parent.parent
+HERE = Path(__file__).resolve().parent
 import paths
 RT_SRC = paths.get("PS5_RT", paths.WORK / "rt-src")
 RT_OBJ = paths.get("PS5_OBJ", paths.WORK / "rt2")
@@ -135,6 +136,16 @@ def main():
         "--whole-archive", "{kit}/link/libvulkan_radeon.ps5.a", "--no-whole-archive",
         "--start-group", *(f"{{kit}}/link/{l}" for l in K.CXX_LIBS), "--end-group", "--as-needed",
         *(f"{{kit}}/link/sdk_lib/{s.name}" for s in sorted((K.B / "sdk_lib").glob("*.so")))])
+    # the cc1 arguments clang's driver makes of those two, for one input (/yb/input.c): made here by the PC build of
+    # the same driver (build_host.py's yb_host --cc1), so the console runs cc1 alone and never the driver
+    host = ROOT / "build/builder-host/yb_host"
+    if not host.is_file():
+        subprocess.run([sys.executable, str(HERE / "build_host.py")], check=True)
+    for kind in ("game", "rt"):
+        r = subprocess.run([str(host), "--cc1", str(out / f"cc_{kind}.args")], capture_output=True, text=True)
+        if r.returncode or "/yb/input.c" not in r.stdout:
+            sys.exit(f"yb_host --cc1 cc_{kind}.args failed: {r.stderr[-2000:]}")
+        (out / f"cc1_{kind}.args").write_text(r.stdout)
     write_args(out / "stubs.txt", ["{kit}/link/libSceAgc.so", "{kit}/link/libSceAgcDriver.so",
                                    *(f"{{kit}}/link/sdk_lib/{s.name}" for s in sorted((K.B / "sdk_lib").glob("*.so")))])
     shutil.copy2(ROOT / "tools/data/expected-yoshi102.json", out / "expected.json")
