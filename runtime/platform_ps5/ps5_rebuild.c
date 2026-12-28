@@ -49,7 +49,10 @@ void ps5_rebuild_check(void) {
         title[strcspn(title, "\r\n")] = 0;
     }
     snprintf(from, sizeof from, "%s/builder/builder.bin", title);
-    if (!*title || access(from, R_OK)) return;
+    if (!*title || access(from, R_OK)) {
+        rt_log("rebuild check: no builder to bring back (title folder '%s', builder/builder.bin missing)", title);
+        return;
+    }
     // the pad: opened here, read for half a second (its first reads can be empty); sdl_ps5.c's own open later finds
     // it open and takes its handle
     sceUserServiceInitialize(NULL);
@@ -58,15 +61,31 @@ void ps5_rebuild_check(void) {
     sceUserServiceGetInitialUser(&user);
     int h = scePadOpen(user, 0, 0, NULL);
     if (h < 0) h = scePadGetHandle(user, 0, 0);
-    if (h < 0) return;
-    int held = 0;
-    for (int i = 0; i < 10 && !held; i++) {
-        uint8_t st[128] = {0};
-        uint32_t b = 0;
-        if (scePadReadState(h, st) == 0) memcpy(&b, st, 4);
-        held = (b & (PAD_L1 | PAD_R1)) == (PAD_L1 | PAD_R1);
-        if (!held) usleep(50000);
+    if (h < 0) {
+        rt_log("rebuild check: the pad could not be opened (user %d, 0x%x)", (int)user, (unsigned)h);
+        return;
     }
+    // Buttons held through the launch reach the title as "intercepted" readings (bit 31 set, the buttons still in
+    // the low bits), and the first reading can take a while: Pit Stop saw L1 + R1 after 14 ms, and waits up to 3 s
+    // (its ps5_placeholder.cpp, from the console's logs, 24/11/2026). A first version read for 0.5 s and saw nothing
+    // (2026-12-28). So: read every 10 ms until L1 + R1 show, or the pad reports connected (ScePadData.connected at
+    // byte 76) without them for 150 ms, or 3 s pass.
+    int held = 0, ms = 0, connected_ms = -1;
+    uint32_t seen = 0, last = 0;
+    for (; ms < 3000; ms += 10) {
+        uint8_t st[192] = {0};
+        uint32_t b = 0;
+        if (scePadReadState(h, st) == 0) {
+            memcpy(&b, st, 4);
+            seen |= b, last = b;
+            if ((b & (PAD_L1 | PAD_R1)) == (PAD_L1 | PAD_R1)) { held = 1; break; }
+            if (st[76] && connected_ms < 0) connected_ms = ms;
+            if (connected_ms >= 0 && ms - connected_ms >= 150) break;
+        }
+        usleep(10000);
+    }
+    rt_log("rebuild check: %s after %d ms (last buttons 0x%x, all seen 0x%x, connected from %d ms)",
+           held ? "L1 + R1 held" : "no L1 + R1", ms, (unsigned)last, (unsigned)seen, connected_ms);
     if (!held) return;
     snprintf(to, sizeof to, "%s/builder/game.bin", title);
     char eboot[600];
