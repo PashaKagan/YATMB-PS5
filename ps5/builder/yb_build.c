@@ -187,6 +187,11 @@ typedef struct {
     char *cached; // the object cache file holding it instead (objcache/<key>.o), when there is one
 } Unit;
 
+static int unit_by_path(const void *a, const void *b) {
+    return strcmp((*(Unit *const *)a)->path, (*(Unit *const *)b)->path);
+}
+
+
 typedef struct {
     pthread_mutex_t mu;
     pthread_cond_t more, room;
@@ -630,6 +635,8 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
     if (CANCELLED()) return fail(r, "cancelled");
     if (c.failed) return fail(r, "%ld chunks did not compile; the first: %s", c.failed, c.first_error);
     if (c.pack_failed || fflush(c.pack)) return fail(r, "writing the objects failed (is the drive full?): %s", strerror(errno));
+    // linked in the chunks' order, not the order they finished in: the same input makes the same eboot
+    qsort(c.done, (size_t)c.dn, sizeof *c.done, unit_by_path);
     size_t game_bytes = 0;
     for (int i = 0; i < c.dn; i++) game_bytes += c.done[i]->obj_len;
     say(r, YB_STEP_COMPILE, c.compiled, c.compiled, "%ld chunks compiled (%ld of them from the object cache), %zu MiB of objects",
