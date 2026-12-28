@@ -23,7 +23,7 @@ LIB = "libst_xlate_ps5.a" if XLATE_ONLY else "libst_recomp_ps5.a"
 OBJ = "xlate_rs.o" if XLATE_ONLY else "recomp_ps5.o"
 import paths
 TOOLS = paths.TOOLS
-ENTRY = ("st_xlate_line",) if XLATE_ONLY else ("st_recomp_run", "st_recomp_set_sink")
+ENTRY = ("st_xlate_line",) if XLATE_ONLY else ("st_recomp_run", "st_recomp_set_sink", "st_recomp_last_error")
 
 def run(cmd, **kw):
     r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, **kw)

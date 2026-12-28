@@ -58,6 +58,10 @@ pub fn addon_matches_title(addon_tid: u64, app_tid: u64) -> bool {
 }
 
 /// Validates a single path component from a NUP container against traversal or unsafe characters.
+fn canon_or_self(p: &Path) -> PathBuf {
+    fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+}
+
 pub fn safe_name(name: &str) -> Result<&str> {
     if name.is_empty()
         || name == "."
@@ -1174,8 +1178,9 @@ fn extract_entries(
 
     fs::create_dir_all(tree_out)
         .with_context(|| format!("failed to create output folder {}", tree_out.display()))?;
-    let canon_root = fs::canonicalize(tree_out)
-        .with_context(|| format!("failed to canonicalize {}", tree_out.display()))?;
+    // canonicalize can fail where realpath is not usable (a PS5 title's sandbox): the path as given then, the names
+    // inside it are checked by safe_name either way
+    let canon_root = canon_or_self(tree_out);
 
     // Validate paths and pre-create all parent directories sequentially before parallel extraction.
     let mut jobs: Vec<(PathBuf, usize)> = Vec::with_capacity(entries.len());
@@ -1197,8 +1202,7 @@ fn extract_entries(
         if verified_parents.insert(parent.to_path_buf()) {
             fs::create_dir_all(parent)
                 .with_context(|| format!("failed to create directory {}", parent.display()))?;
-            let canon_parent = fs::canonicalize(parent)
-                .with_context(|| format!("failed to canonicalize {}", parent.display()))?;
+            let canon_parent = canon_or_self(parent);
             if !canon_parent.starts_with(&canon_root) {
                 bail!(
                     "refusing to write outside the output folder: {}",

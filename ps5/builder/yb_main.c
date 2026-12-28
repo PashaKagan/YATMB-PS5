@@ -162,6 +162,13 @@ int main(void) {
     mkdir("/data/yatmb-ps5", 0777);
     mkdir("/data/yatmb-ps5/logs", 0777);
     logf_ = fopen("/data/yatmb-ps5/logs/builder.log", "a");
+    // everything printed to stdout and stderr (st-recomp's messages, clang's and lld's) into the log as well: a
+    // title's own output goes nowhere a player sees
+    if (logf_) {
+        setvbuf(logf_, NULL, _IOLBF, 0);
+        dup2(fileno(logf_), 1);
+        dup2(fileno(logf_), 2);
+    }
     yb_log("---- builder start");
     char title[512] = "/data/homebrew/PPSA99260", nup[1024] = "";
     find_title(title, sizeof title);

@@ -9,8 +9,26 @@ pub unsafe extern "C" fn st_recomp_run(argc: c_int, argv: *const *const c_char) 
         .collect();
     match st_cli::run_args(args) {
         Ok(code) => if code == std::process::ExitCode::SUCCESS { 0 } else { 1 },
-        Err(e) => { eprintln!("st-recomp: {e:#}"); 2 }
+        Err(e) => {
+            let msg = format!("{e:#}");
+            eprintln!("st-recomp: {msg}");
+            *LAST_ERROR.lock().unwrap_or_else(|p| p.into_inner()) = msg;
+            2
+        }
     }
+}
+
+static LAST_ERROR: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// The message of the last st_recomp_run that failed (2), NUL-terminated into buf; its length.
+#[no_mangle]
+pub unsafe extern "C" fn st_recomp_last_error(buf: *mut c_char, cap: usize) -> usize {
+    let m = LAST_ERROR.lock().unwrap_or_else(|p| p.into_inner());
+    if buf.is_null() || cap == 0 { return m.len(); }
+    let n = m.len().min(cap - 1);
+    std::ptr::copy_nonoverlapping(m.as_ptr(), buf as *mut u8, n);
+    *buf.add(n) = 0;
+    n
 }
 
 /// The generated-file sink: cb(path, text, len, ctx) returns 1 when it took the file (it is then not written).

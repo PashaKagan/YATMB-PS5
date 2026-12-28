@@ -32,6 +32,7 @@
 #include "ps5link/sha256.h"
 
 int st_recomp_run(int argc, const char *const *argv);
+size_t st_recomp_last_error(char *buf, size_t cap);   // the message of the last failed st_recomp_run
 int st_recomp_set_sink(int (*cb)(const char *path, const char *text, size_t len, void *ctx), void *ctx);
 
 // ---- small helpers
@@ -166,6 +167,12 @@ static int fail(Run *r, const char *fmt, ...) {
     return 1;
 }
 
+
+static int recomp_fail(Run *r, const char *what) {
+    char msg[1200] = "";
+    st_recomp_last_error(msg, sizeof msg);
+    return fail(r, "st-recomp %s failed: %s", what, *msg ? msg : "(no message)");
+}
 
 // ---- compiling: a queue of chunks from the lifter, N threads of cc1
 
@@ -361,7 +368,11 @@ static int extract_exefs(const char *nup, const char *work, char *why, size_t wn
     sl_push(&a, "--only"), sl_push(&a, "exefs"), sl_push(&a, "--overlay-update");
     int rc = st_recomp_run(a.n, (const char *const *)a.v);
     sl_free(&a);
-    if (rc) return snprintf(why, wn, "the ExeFS could not be read from this file (st-recomp extract-nup: %d)", rc), 0;
+    if (rc) {
+        char msg[700] = "";
+        st_recomp_last_error(msg, sizeof msg);
+        return snprintf(why, wn, "the ExeFS could not be read from this file: %s", *msg ? msg : "st-recomp extract-nup failed"), 0;
+    }
     char path[1024];
     snprintf(path, sizeof path, "%s/exefs/.from", work);
     spit(path, nup, strlen(nup));
@@ -527,7 +538,7 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
         sl_push(&a, "st-recomp"), sl_push(&a, "lift"), sl_push(&a, "--exefs"), sl_push(&a, exefs);
         sl_push(&a, "--out"), sl_push(&a, gen), sl_push(&a, "--jobs"), sl_push(&a, j), sl_push(&a, "--quiet");
         say(r, YB_STEP_COMPILE, 0, c.expected, "lifting the game code to C, compiling as it comes");
-        int rc = st_recomp_run(a.n, (const char *const *)a.v) ? fail(r, "st-recomp lift failed") : 0;
+        int rc = st_recomp_run(a.n, (const char *const *)a.v) ? recomp_fail(r, "lift") : 0;
         sl_free(&a);
         pthread_mutex_lock(&c.mu);
         c.closed = 1;
@@ -556,7 +567,7 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
         const char *dummy[] = {"--runtime", "--runtime-lib", "--toolchain", "--deps", "--ninja"};
         for (size_t i = 0; i < sizeof dummy / sizeof *dummy; i++) sl_push(&a, dummy[i]), sl_push(&a, "/nonexistent");
         say(r, YB_STEP_GLUE, 0, 0, "modules.c, romfs_config.h, romfs-index.bin");
-        int rc = st_recomp_run(a.n, (const char *const *)a.v) ? fail(r, "st-recomp build --glue-only failed") : 0;
+        int rc = st_recomp_run(a.n, (const char *const *)a.v) ? recomp_fail(r, "build --glue-only") : 0;
         sl_free(&a);
         if (rc) return 1;
     }
