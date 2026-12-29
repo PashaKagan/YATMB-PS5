@@ -76,9 +76,9 @@ static uint64_t ctx_rip(void *ctx) {
 #endif
 }
 
-static uint64_t ctx_caller(void *ctx, uint64_t rip) {
+static uint64_t ctx_caller(void *ctx, uint64_t rip, uint64_t stack_hi) {
     uint64_t base = plat_exe_base();
-    uint64_t exe_hi = base + (1ull << 29);
+    uint64_t exe_hi = base + (1ull << 30);   // the console-built game is about 600 MiB
     if (!base || (rip >= base && rip < exe_hi)) return 0;
     ucontext_t *uc = ctx;
 #ifdef __PROSPERO__
@@ -100,8 +100,11 @@ static uint64_t ctx_caller(void *ctx, uint64_t rip) {
         fp = next_fp;
     }
     if (rsp && !(rsp & 7)) {
+        // The system library keeps no frame pointers: the first executable address on the stack. Up to 4 KiB within the
+        // thread's registered stack (its waits nest pthread, umtx and libc frames), else within the page.
         uint64_t page_end = (rsp + 0x4000) & ~0x3fffull;
-        uint64_t lim = rsp + 512 < page_end ? rsp + 512 : page_end;
+        uint64_t lim = stack_hi > rsp && stack_hi - rsp < (256u << 10) ? (rsp + 4096 < stack_hi ? rsp + 4096 : stack_hi)
+                                                                       : page_end;   // a fiber: the rest of its page, always mapped
         for (uint64_t p = rsp; p + 8 <= lim; p += 8) {
             uint64_t ret = *(const uint64_t *)(uintptr_t)p;
             if (ret >= base && ret < exe_hi) return ret;
@@ -138,7 +141,7 @@ static void on_signal(int sig, siginfo_t *si, void *ctx) {
         // stale ones). Frames 1-3 stay empty: the hang watch prints callers from frame 4 (glibc's layout).
         int n = 4;
         e->bt[1] = e->bt[2] = e->bt[3] = NULL;
-        uint64_t base = plat_exe_base(), exe_hi = base + (1ull << 29);
+        uint64_t base = plat_exe_base(), exe_hi = base + (1ull << 30);   // the console-built game is about 600 MiB
         uint64_t rsp = ctx ? (uint64_t)((ucontext_t *)ctx)->uc_mcontext.mc_rsp : 0;
         if (base && rsp && !(rsp & 7) && rsp < e->stack_hi && e->stack_hi - rsp < (256u << 10))   // not a fiber's stack
             for (uint64_t p = rsp; p + 8 <= e->stack_hi && p < rsp + 0x8000 && n < STACK_N; p += 8) {
@@ -157,7 +160,7 @@ static void on_signal(int sig, siginfo_t *si, void *ctx) {
         uint64_t c = self_cpu(), d = e->last_sample && c > e->last_sample ? c - e->last_sample : 0;
         e->last_sample = c;
         uint64_t rip = ctx_rip(ctx);
-        h(e->tid, s, rip, ctx_caller(ctx, rip), d);
+        h(e->tid, s, rip, ctx_caller(ctx, rip, e->stack_hi), d);
     }
     errno = saved;
 }

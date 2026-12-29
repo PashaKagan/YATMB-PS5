@@ -552,6 +552,42 @@ static int ini_set_romfs(const char *title, const char *value) {
 
 // ---- the build
 
+// The home screen shows a homebrew title's icon, name and backdrop from copies the console took when the title was
+// first registered (/user/appmeta/<title id>, and param.json in /system_data/priv/appmeta/<title id>), and deleting
+// the tile and restarting did not renew them (console, 29/12/2026: Yoshi's copies dated from its first install, without
+// the backdrop flag or pictures). So the install refreshes them from the title's sce_sys where this process may write
+// there; elsewhere it changes nothing.
+static void refresh_appmeta(Run *r, const char *title) {
+    char path[1024], dir[256], tid[32] = "";
+    size_t n;
+    snprintf(path, sizeof path, "%s/sce_sys/param.json", title);
+    char *pj = slurp(path, &n);
+    if (!pj) return;
+    char *z = realloc(pj, n + 1);
+    if (!z) { free(pj); return; }
+    pj = z, pj[n] = 0;
+    int ok = json_str(pj, NULL, "titleId", tid, sizeof tid) && strlen(tid) == 9;
+    free(pj);
+    if (!ok) return;
+    static const char *const user_files[] = {"param.json", "icon0.png", "pic0.dds", "pic1.dds"};
+    int copied = 0, tried = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        snprintf(dir, sizeof dir, pass ? "/system_data/priv/appmeta/%s" : "/user/appmeta/%s", tid);
+        if (access(dir, W_OK)) continue;
+        for (int i = 0; i < (pass ? 1 : 4); i++) {
+            snprintf(path, sizeof path, "%s/sce_sys/%s", title, user_files[i]);
+            void *f = slurp(path, &n);
+            if (!f) continue;
+            char dst[512];
+            snprintf(dst, sizeof dst, "%s/%s", dir, user_files[i]);
+            tried++;
+            copied += spit(dst, f, n);
+            free(f);
+        }
+    }
+    if (tried) say(r, YB_STEP_INSTALL, 1, 2, "home screen copies of the icon, name and backdrop: %d of %d renewed", copied, tried);
+}
+
 int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_t errn) {
     Run run = {progress, ctx, err, errn, now_s()}, *r = &run;
     err[0] = 0;
@@ -869,6 +905,7 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
             if (!ini_set_romfs(p->title, rom)) return fail(r, "cannot write the title's yatmb.ini");
             say(r, YB_STEP_INSTALL, 1, 2, "yatmb.ini: romfs = %s", rom);
         }
+        refresh_appmeta(r, p->title);
         snprintf(dst, sizeof dst, "%s/exefs", p->title);
         mkdirs(dst);
         const char *names[] = {"main", "rtld", "subsdk0", "subsdk1", "subsdk2", "subsdk3", "sdk", "main.npdm"};

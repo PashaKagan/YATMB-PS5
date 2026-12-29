@@ -121,12 +121,15 @@ Hold **L1 + R1** for a second in the game's first 20 seconds to go back to the b
 
 - **Tested on one console.** Install, build, play and save restore were tested end to end on the developer's PS5
   (firmware 14.42); other setups may find new problems. Please report them.
-- **Menus run at about 30 fps**, gameplay at close to 60 fps (the Switch 2 runs the game at up to 60). Being looked
-  into with the runtime's performance log.
-- **The home screen backdrop** (the picture behind the title when it is highlighted) has not shown yet. 0.7.3 writes
-  it with the same file header as titles whose backdrop shows; not yet confirmed. If the title was installed before
-  without a backdrop, the console may keep the old look: delete the tile, restart the PS5, jailbreak again and let
-  the title install once more.
+- **The book menu (Book Hub) runs at about 42-55 fps**, gameplay at a locked 60 (the Switch 2 runs the game at up to
+  60). The menu is heavy on the PC build too. 0.7.4 lets the GPU read the game's memory in place instead of copies,
+  which took the menu from about 25-35 fps.
+- **The home screen backdrop** (the picture behind the title when it is highlighted) is not confirmed yet. The console
+  keeps its own copies of a homebrew title's icon, name and backdrop from the first time it registered the title, and
+  deleting the tile did not renew them on the test console. 0.7.4's build refreshes those copies where it may write
+  there; restart the PS5 after the build. If the old look stays, copy the title's `sce_sys/param.json`, `icon0.png`,
+  `pic0.dds` and `pic1.dds` into `/user/appmeta/PPSA99260/` (and `param.json` into
+  `/system_data/priv/appmeta/PPSA99260/`) over FTP, then restart.
 - **Installs outside `/data/homebrew`** (extended storage, USB) and installs under another title ID are supported by
   the code (the builder finds its folder by its title ID and `eboot.bin`) but not tested on a console.
 - **Free space** may show as unknown on the confirm screen; the build then needs about 1.5 GB.
@@ -146,8 +149,12 @@ Hold **L1 + R1** for a second in the game's first 20 seconds to go back to the b
 | The game does not start after a build | Check `/data/yatmb-ps5/logs/yatmb.log`. To build again, hold **L1 + R1** for a second in the game's first 20 seconds, or copy the release's `eboot.bin` over the title's. |
 | The game asks for the dump again | The `.nup` moved: put it back, or rebuild (the build writes its path into `yatmb.ini`, `[paths] romfs`). |
 
-**Logs:** `/data/yatmb-ps5/logs/builder.log` (the builder) and `/data/yatmb-ps5/logs/yatmb.log` (the game). For
-frame timings, add `trace = perf` to `yatmb.ini` in the title folder.
+**Logs:** `/data/yatmb-ps5/logs/builder.log` (the builder) and `/data/yatmb-ps5/logs/yatmb.log` (the game). Settings
+for diagnosis, in `yatmb.ini` in the title folder under `[debug]`: `fps_log = 1` logs the frame rate every 120 frames
+at no cost; `profile = 1` logs the hottest code of every busy thread every 10 seconds (read on a PC with
+`ps5/tools/prof_symbols.py`); `trace = perf` logs full frame timings, but its memory census costs the game several
+milliseconds a frame. `shadow = 1` brings back the old shadow copies of the game's memory if the default shows a
+graphics problem.
 
 ## How it works
 

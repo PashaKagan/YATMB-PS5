@@ -15,6 +15,38 @@
 #include "prof.h"
 #include "platform.h"
 
+#include <pthread.h>
+#include <signal.h>
+#include <sched.h>
+#include <time.h>
+#include <unistd.h>
+#include <sys/mman.h>
+int sceKernelUsleep(unsigned int us);
+int sceKernelMprotect(void *addr, size_t len, int prot);
+int sceKernelQueryMemoryProtection(void *addr, void **start, void **end, uint32_t *prot);
+
+static uintptr_t base;   // the executable's load address
+
+// Where the system functions the runtime calls landed: the hot "abs" lines are system code, named by the nearest of
+// these below them (an import's address here is the one the loader bound, ps5_lifecycle.c bound()).
+static void log_system_addresses(void) {
+    static const struct { const char *name; void *fn; } f[] = {
+        {"pthread_mutex_lock", (void *)pthread_mutex_lock}, {"pthread_mutex_unlock", (void *)pthread_mutex_unlock},
+        {"pthread_mutex_trylock", (void *)pthread_mutex_trylock}, {"pthread_cond_wait", (void *)pthread_cond_wait},
+        {"pthread_cond_timedwait", (void *)pthread_cond_timedwait}, {"pthread_cond_signal", (void *)pthread_cond_signal},
+        {"pthread_cond_broadcast", (void *)pthread_cond_broadcast}, {"pthread_kill", (void *)pthread_kill},
+        {"pthread_self", (void *)pthread_self}, {"sched_yield", (void *)sched_yield}, {"nanosleep", (void *)nanosleep},
+        {"usleep", (void *)usleep}, {"sceKernelUsleep", (void *)sceKernelUsleep}, {"clock_gettime", (void *)clock_gettime},
+        {"sceKernelMprotect", (void *)sceKernelMprotect}, {"mprotect", (void *)mprotect},
+        {"sceKernelQueryMemoryProtection", (void *)sceKernelQueryMemoryProtection},
+    };
+    for (unsigned i = 0; i < sizeof f / sizeof *f; i++) {
+        void *volatile p = f[i].fn;
+        rt_log("prof: system %s at %#llx (exe%+lld)", f[i].name, (unsigned long long)(uintptr_t)p,
+               (long long)((uintptr_t)p - base));
+    }
+}
+
 #define TAB 32768   // power of two
 #define NSLOT 512
 typedef struct { volatile uint64_t key; volatile uint64_t ns; } Ent;   // key: slot << 48 | offset + 1, 0 empty
@@ -22,16 +54,20 @@ static Ent tab[2][TAB];
 static volatile uint64_t slot_ns[2][NSLOT];
 static volatile int cur;
 static volatile uint64_t lost;
-static uintptr_t base;
 static uint64_t every = 600, next_at;
 
 static void hook(uint32_t tid, int slot, uint64_t rip, uint64_t caller, uint64_t cpu_ns) {
-    (void)tid, (void)caller;
+    (void)tid;
     if (slot < 0 || slot >= NSLOT) return;
     uint64_t w = cpu_ns ? cpu_ns : 1;
     int t = __atomic_load_n(&cur, __ATOMIC_RELAXED);
     __atomic_add_fetch(&slot_ns[t][slot], w, __ATOMIC_RELAXED);
-    uint64_t off = rip >= base && rip - base < (1ull << 40) ? rip - base : (1ull << 40) | (rip & 0xffffffffffull);
+    // Outside the executable (libkernel's waits and locks): the caller in the executable instead, flagged, so the line
+    // names who calls the system; with no caller found, the address itself.
+    uint64_t off;
+    if (rip >= base && rip - base < (1ull << 39)) off = rip - base;
+    else if (caller >= base && caller - base < (1ull << 39)) off = (1ull << 39) | (caller - base);
+    else off = (1ull << 40) | (rip & 0xffffffffffull);
     uint64_t key = ((uint64_t)slot << 48) | (off + 1);
     uint64_t h = (key * 0x9E3779B97F4A7C15ull) >> 49;   // 15 bits
     for (int i = 0; i < 64; i++, h = (h + 1) & (TAB - 1)) {
@@ -53,6 +89,7 @@ int prof_sampler_start(void) {
     if (f && atoi(f) > 0) every = (uint64_t)atoi(f);
     base = plat_exe_base();
     if (!plat_sample_start(1000, hook)) { rt_log("prof: the sampler did not start"); return 0; }
+    log_system_addresses();
     rt_log("prof: sampling every thread each 1 ms, written every %llu frames; executable at %#llx",
            (unsigned long long)every, (unsigned long long)base);
     return 1;
@@ -86,6 +123,7 @@ static void write_table(int t, double secs) {
             double pct = 100.0 * copy[i].ns / sn;
             if (pct < 0.4) break;
             if (off >> 40) rt_log("prof:   %5.1f%% abs+0x%llx", pct, (unsigned long long)(off & 0xffffffffffull));
+            else if (off >> 39) rt_log("prof:   %5.1f%% sys from exe+0x%llx", pct, (unsigned long long)(off & ((1ull << 39) - 1)));
             else rt_log("prof:   %5.1f%% exe+0x%llx", pct, (unsigned long long)off);
             shown++;
         }
