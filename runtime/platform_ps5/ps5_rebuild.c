@@ -11,6 +11,7 @@
 #include <time.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <pthread.h>
 
 int ps5_title_dir(char *out, size_t n);
 extern void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -36,8 +37,11 @@ static void notify(const char *msg) {
     sceKernelSendNotificationRequest(0, &req, sizeof req, 0);
 }
 
+static char g_title[512];
+static void *watch(void *arg);
+
 void ps5_rebuild_check(void) {
-    char title[512] = "", from[700], to[700];
+    char title[512] = "", from[700];
     if (access("/app0/builder", F_OK)) return;   // not built on the console
     // the title folder, wherever it is installed (ps5_title_dir.c), else target.txt
     ps5_title_dir(title, sizeof title);
@@ -53,8 +57,7 @@ void ps5_rebuild_check(void) {
         rt_log("rebuild check: no builder to bring back (title folder '%s', builder/builder.bin missing)", title);
         return;
     }
-    // the pad: opened here, read for half a second (its first reads can be empty); sdl_ps5.c's own open later finds
-    // it open and takes its handle
+    // the pad: opened here; sdl_ps5.c's own open later finds it open and takes its handle
     sceUserServiceInitialize(NULL);
     scePadInit();
     int32_t user = -1;
@@ -65,36 +68,52 @@ void ps5_rebuild_check(void) {
         rt_log("rebuild check: the pad could not be opened (user %d, 0x%x)", (int)user, (unsigned)h);
         return;
     }
-    // Buttons held through the launch reach the title as "intercepted" readings (bit 31 set, the buttons still in
-    // the low bits), and the first reading can take a while: Pit Stop saw L1 + R1 after 14 ms, and waits up to 3 s
-    // (its ps5_placeholder.cpp, from the console's logs, 24/11/2026). A first version read for 0.5 s and saw nothing
-    // (2026-12-28). So: read every 10 ms until L1 + R1 show, or the pad reports connected (ScePadData.connected at
-    // byte 76) without them for 150 ms, or 3 s pass.
-    int held = 0, ms = 0, connected_ms = -1;
-    uint32_t seen = 0, last = 0;
-    for (; ms < 3000; ms += 10) {
-        uint8_t st[192] = {0};
-        uint32_t b = 0;
-        if (scePadReadState(h, st) == 0) {
-            memcpy(&b, st, 4);
-            seen |= b, last = b;
-            if ((b & (PAD_L1 | PAD_R1)) == (PAD_L1 | PAD_R1)) { held = 1; break; }
-            if (st[76] && connected_ms < 0) connected_ms = ms;
-            if (connected_ms >= 0 && ms - connected_ms >= 150) break;
-        }
-        usleep(10000);
-    }
-    rt_log("rebuild check: %s after %d ms (last buttons 0x%x, all seen 0x%x, connected from %d ms)",
-           held ? "L1 + R1 held" : "no L1 + R1", ms, (unsigned)last, (unsigned)seen, connected_ms);
-    if (!held) return;
+    // Readings while the launch animation still has the screen come back "intercepted" (bit 31) with the buttons
+    // cleared, and the pad reports connected from the first reading (console log 2026-12-29: 0x80000000 only, the
+    // check over after 150 ms although L1 + R1 were held). So the check runs beside the game for its first 20 s:
+    // L1 + R1 held together for 1 s in a reading that is not intercepted brings the builder back.
+    static int handle;
+    handle = h;
+    snprintf(g_title, sizeof g_title, "%s", title);
+    pthread_t t;
+    if (pthread_create(&t, NULL, watch, &handle)) rt_log("rebuild check: no watch thread");
+    else pthread_detach(t);
+}
+
+static void bring_back(void) {
+    char from[700], to[700], eboot[600];
+    const char *title = g_title;
+    snprintf(from, sizeof from, "%s/builder/builder.bin", title);
     snprintf(to, sizeof to, "%s/builder/game.bin", title);
-    char eboot[600];
     snprintf(eboot, sizeof eboot, "%s/eboot.bin", title);
     if (rename(eboot, to)) { rt_log("rebuild: cannot keep the game's eboot"); return; }
     if (rename(from, eboot)) { rename(to, eboot); rt_log("rebuild: cannot put the builder back"); return; }
     rt_log("rebuild: L1+R1 at start, the builder is back as eboot.bin");
     notify("Yoshi: the builder is back. Start the title again to rebuild the game (or to go back to it).");
     sleep(3);
-    exit(0);
+    _exit(0);
+}
+
+static void *watch(void *arg) {
+    int h = *(int *)arg, held_ms = 0, ms = 0;
+    uint32_t seen = 0;
+    for (; ms < 20000; ms += 20) {
+        uint8_t st[192] = {0};
+        uint32_t b = 0;
+        if (scePadReadState(h, st) == 0) {
+            memcpy(&b, st, 4);
+            seen |= b;
+            int both = !(b & 0x80000000u) && (b & (PAD_L1 | PAD_R1)) == (PAD_L1 | PAD_R1);
+            held_ms = both ? held_ms + 20 : 0;
+            if (held_ms >= 1000) {
+                rt_log("rebuild check: L1 + R1 held for 1 s, %d ms after start", ms);
+                bring_back();
+                return NULL;
+            }
+        }
+        usleep(20000);
+    }
+    rt_log("rebuild check: no L1 + R1 in the first 20 s (all buttons seen 0x%x)", (unsigned)seen);
+    return NULL;
 }
 #endif

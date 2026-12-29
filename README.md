@@ -91,7 +91,7 @@ The builder replaces its own `eboot.bin` with the game's and keeps itself as `bu
   saves, the `.nup`, the ExeFS and the shader caches stay. The new release's `eboot.bin` is the new builder, so the
   next start rebuilds the game. Chunks that did not change come from the object cache: a rebuild where little
   changed takes about a minute instead of half an hour.
-- **Rebuild without an update** (a new dump, or after a failed build): hold **L1 + R1** while the game starts. The
+- **Rebuild without an update** (a new dump, or after a failed build): hold **L1 + R1** for a second in the game's first 20 seconds. The
   builder comes back. In the builder, **Triangle** returns to the game without a rebuild.
 
 **Saves** are in `/data/yatmb-ps5/profile/` (outside the title folder: reinstalling the title keeps them). Back up
@@ -115,7 +115,7 @@ The game shows the Switch's button names. By default the buttons sit where an Xb
 
 To use the Switch's positions instead (A on ○, B on ✕), set `pad_layout = nintendo` in `yatmb.ini` in the game's folder.
 
-Hold **L1 + R1** while the game starts to go back to the builder and build again.
+Hold **L1 + R1** for a second in the game's first 20 seconds to go back to the builder and build again.
 
 ## Known issues
 
@@ -123,9 +123,7 @@ Hold **L1 + R1** while the game starts to go back to the builder and build again
   (firmware 14.42); other setups may find new problems. Please report them.
 - **Menus run at about 30 fps**, gameplay at close to 60 fps (the Switch 2 runs the game at up to 60). Being looked
   into with the runtime's performance log.
-- **L1 + R1 rebuild** at game start did not trigger in the first console test; a fix (waiting longer for the pad's
-  first reading) is in 0.7.1 and not yet confirmed on the console.
-- **The home screen backdrop** (the picture behind the title when it is highlighted) has not shown yet. 0.7.2 writes
+- **The home screen backdrop** (the picture behind the title when it is highlighted) has not shown yet. 0.7.3 writes
   it with the same file header as titles whose backdrop shows; not yet confirmed. If the title was installed before
   without a backdrop, the console may keep the old look: delete the tile, restart the PS5, jailbreak again and let
   the title install once more.
@@ -145,7 +143,7 @@ Hold **L1 + R1** while the game starts to go back to the builder and build again
 | *Wrong version* | The dump lacks update 1.0.2. Dump the game again with the update merged into one `.nup`. |
 | The build stops with an error | The error is on screen; the full log is `/data/yatmb-ps5/logs/builder.log`. Press **Cross** to pick a dump again. |
 | The console crashes during a build | Start the title again: chunks compiled before the crash come from the object cache. Please report it with the log. |
-| The game does not start after a build | Check `/data/yatmb-ps5/logs/yatmb.log`. To build again, hold **L1 + R1** while the game starts, or copy the release's `eboot.bin` over the title's. |
+| The game does not start after a build | Check `/data/yatmb-ps5/logs/yatmb.log`. To build again, hold **L1 + R1** for a second in the game's first 20 seconds, or copy the release's `eboot.bin` over the title's. |
 | The game asks for the dump again | The `.nup` moved: put it back, or rebuild (the build writes its path into `yatmb.ini`, `[paths] romfs`). |
 
 **Logs:** `/data/yatmb-ps5/logs/builder.log` (the builder) and `/data/yatmb-ps5/logs/yatmb.log` (the game). For
