@@ -97,6 +97,26 @@ The builder replaces its own `eboot.bin` with the game's and keeps itself as `bu
 **Saves** are in `/data/yatmb-ps5/profile/` (outside the title folder: reinstalling the title keeps them). Back up
 that folder to keep your progress.
 
+## Buttons
+
+The game shows the Switch's button names. By default the buttons sit where an Xbox-style pad has them:
+
+| Shown in the game | On the DualSense |
+|---|---|
+| A | ✕ |
+| B | ○ |
+| X | △ |
+| Y | □ |
+| L, R | L1, R1 |
+| ZL, ZR | L2, R2 |
+| + | Options |
+| − | Press the touch pad |
+| Left and right stick click | L3, R3 |
+
+To use the Switch's positions instead (A on ○, B on ✕), set `pad_layout = nintendo` in `yatmb.ini` in the game's folder.
+
+Hold **L1 + R1** while the game starts to go back to the builder and build again.
+
 ## Known issues
 
 - **Tested on one console.** Install, build, play and save restore were tested end to end on the developer's PS5
@@ -105,8 +125,10 @@ that folder to keep your progress.
   into with the runtime's performance log.
 - **L1 + R1 rebuild** at game start did not trigger in the first console test; a fix (waiting longer for the pad's
   first reading) is in 0.7.1 and not yet confirmed on the console.
-- **The home screen backdrop** (the picture behind the title when it is highlighted) has not shown yet. 0.7.1 ships it
-  the way RecompStore's title does; not yet confirmed.
+- **The home screen backdrop** (the picture behind the title when it is highlighted) has not shown yet. 0.7.2 writes
+  it with the same file header as titles whose backdrop shows; not yet confirmed. If the title was installed before
+  without a backdrop, the console may keep the old look: delete the tile, restart the PS5, jailbreak again and let
+  the title install once more.
 - **Installs outside `/data/homebrew`** (extended storage, USB) and installs under another title ID are supported by
   the code (the builder finds its folder by its title ID and `eboot.bin`) but not tested on a console.
 - **Free space** may show as unknown on the confirm screen; the build then needs about 1.5 GB.

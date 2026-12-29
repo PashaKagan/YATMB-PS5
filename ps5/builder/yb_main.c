@@ -156,8 +156,10 @@ int main(void) {
     // title's own output goes nowhere a player sees
     if (logf_) {
         setvbuf(logf_, NULL, _IOLBF, 0);
-        dup2(fileno(logf_), 1);
-        dup2(fileno(logf_), 2);
+        // (fileno) in brackets: before a second thread exists the SDK's fileno() macro reads FILE with the
+        // wrong layout and returns a wrong number, so stderr never reached the log
+        dup2((fileno)(logf_), 1);
+        dup2((fileno)(logf_), 2);
     }
     yb_log("---- builder start");
     char title[512] = "/data/homebrew/PPSA99260", nup[1024] = "";

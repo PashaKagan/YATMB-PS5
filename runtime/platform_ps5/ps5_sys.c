@@ -96,7 +96,7 @@ int plat_file_write_atomic(const char *path, const void *data, size_t n) {
     return 0;
 }
 
-int plat_file_sync(FILE *f) { return !fflush(f) && !fsync(fileno(f)); }
+int plat_file_sync(FILE *f) { return !fflush(f) && !fsync((fileno)(f)); }
 
 void plat_file_delete(const char *path) {
     char buf[PLAT_PATH_MAX];

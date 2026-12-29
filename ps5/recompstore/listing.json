@@ -9,7 +9,7 @@
   "description": "A native PS5 port of YATMB, the static recompilation of Yoshi and the Mysterious Book. The title builds the game on the console from your own .nup dump (base game with update 1.0.2): pick the file, confirm, and it lifts, compiles, links and installs the game in about half an hour, with no PC. Hold L1 + R1 while the game starts to bring the builder back for a rebuild.",
   "needs": "Your own dump of Yoshi and the Mysterious Book as one .nup with update 1.0.2 merged, about 1.5 GB free for the build.",
   "credits": "YATMB (STS78721) and its lineage; Pit Stop (exploitizm/mkw-pit-stop): the PS5 platform layer, the builder kit and the on-console build design; totk-ps5-recomp (Cloudiny): the RADV heap guard; LLVM; Dear ImGui; OpenH264.",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "source": {
     "type": "github",
     "repo": "PashaKagan/YATMB-PS5",

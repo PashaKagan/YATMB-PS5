@@ -224,7 +224,7 @@ static void manifest_save(const char *root) {
         fprintf(f, "%s\t%llu\t%llu\t%s\n", g_man[i].path, (unsigned long long)g_man[i].size,
                 (unsigned long long)g_man[i].mtime_ns, hex);
     }
-    int ok = fflush(f) == 0 && fsync(fileno(f)) == 0;
+    int ok = fflush(f) == 0 && fsync((fileno)(f)) == 0;
     ok = fclose(f) == 0 && ok;
     if (!ok || rename(tmp, dst) != 0) unlink(tmp);
 }
