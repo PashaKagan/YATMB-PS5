@@ -12,8 +12,9 @@ is there, about 30 minutes otherwise.
 - **L1 + R1 rebuild works:** hold L1 + R1 for a second in the game's first 20 seconds. Before, the check ended during
   the launch animation, while the system still hides the buttons.
 - **Faster rebuilds confirmed:** with the object cache, a rebuild took 51-59 s on the console.
-- **Home screen backdrop:** the picture files have the same header as titles whose backdrop shows, and the build
-  refreshes the console's stored copies of the icon, name and backdrop where it may (see the README's known issues).
+- **Home screen backdrop:** the picture files now have the same header as titles whose backdrop shows. A title
+  installed before keeps the console's old copies of its icon, name and backdrop: the README's known issues say how
+  to renew them over FTP.
 - **Builder log:** error messages from the build tools reach `/data/yatmb-ps5/logs/builder.log` (a trap in the PS5's
   C library sent them nowhere).
 - **Diagnosis:** `fps_log = 1` (frame rate, no cost) and `profile = 1` (a sampling profiler) in `yatmb.ini`.

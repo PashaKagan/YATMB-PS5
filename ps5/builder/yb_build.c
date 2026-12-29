@@ -556,7 +556,7 @@ static int ini_set_romfs(const char *title, const char *value) {
 // first registered (/user/appmeta/<title id>, and param.json in /system_data/priv/appmeta/<title id>), and deleting
 // the tile and restarting did not renew them (console, 29/12/2026: Yoshi's copies dated from its first install, without
 // the backdrop flag or pictures). So the install refreshes them from the title's sce_sys where this process may write
-// there; elsewhere it changes nothing.
+// there; elsewhere it changes nothing (the console's title sandbox, 29/12/2026: no access, the FTP server has it).
 static void refresh_appmeta(Run *r, const char *title) {
     char path[1024], dir[256], tid[32] = "";
     size_t n;
