@@ -804,6 +804,11 @@ int yb_build(const YbParams *p, YbProgress progress, void *ctx, char *err, size_
         sl_free(&wrap_flags), sl_free(&fargs);
         if (!pie) return fail(r, "lld wrote nothing");
         say(r, YB_STEP_LINK, ng + 1, ng + 1, "linked: %zu MiB", pie_len >> 20);
+        {   // YB_KEEP_PIE=<file> (PC harness): the linked game with its symbols, to read profiles against (prof_ps5.c)
+            const char *keep = getenv("YB_KEEP_PIE");
+            FILE *k = keep && *keep ? fopen(keep, "wb") : NULL;
+            if (k) fwrite(pie, 1, pie_len, k), fclose(k);
+        }
     }
     sl_free(&glue_objs_names);
 

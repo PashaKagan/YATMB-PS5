@@ -277,5 +277,10 @@ void frame_step_present(uint64_t display_ns, int interval) {
     atomic_store_explicit(&game_us, atomic_load_explicit(&game_us, memory_order_relaxed) + (uint64_t)(game * 1e6 + 0.5),
                           memory_order_relaxed);
     world_clock(dt, step);
-    if (rt_trace & RT_TRACE_PERF) speed_report(display_ns, step, interval);
+    static int fps_log = -1;   // TOTK_FPS_LOG=1 (yatmb.ini fps_log = 1): the fps lines alone, without trace = perf's costly census
+    if (fps_log < 0) {
+        const char *e = cfg_get("TOTK_FPS_LOG");
+        fps_log = e && !strcmp(e, "1");
+    }
+    if ((rt_trace & RT_TRACE_PERF) || fps_log) speed_report(display_ns, step, interval);
 }

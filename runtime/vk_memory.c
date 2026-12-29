@@ -78,6 +78,7 @@ typedef struct PoolRec {
     uint32_t sretry_since;             // shadow_lock: earliest sgen with CPU writes skipped due to sblocked[]
     uint8_t sretry;                    // shadow_lock: 1 when shadow_sync_pool skipped blocked bytes and must retry
     volatile uint8_t stouched;         // on the touched list: the GPU may use it in the submission being recorded
+    uint8_t gpu_granted;               // PS5 import: the write watch counts [import_lo, import_hi) as GPU-mapped
 } PoolRec;
 
 static void mirror_forget(PoolRec *r);   // pool_lock exclusive: off the mirrored list
@@ -135,6 +136,9 @@ static int import_pool(VkCtx *c, PoolRec *r, uint64_t addr, uint64_t size) {
     if (!p_host_props)
         p_host_props = (PFN_vkGetMemoryHostPointerPropertiesEXT)vkGetDeviceProcAddr(c->device, "vkGetMemoryHostPointerPropertiesEXT");
     uint64_t al = c->min_imported_host_alignment ? c->min_imported_host_alignment : 0x1000;
+#ifdef __PROSPERO__
+    if (al < 0x4000) al = 0x4000;   // the PS5 winsys maps whole 16 KiB pages (radv_ps5_buffer_from_ptr)
+#endif
     r->import_lo = addr & ~(al - 1);
     r->import_hi = (addr + size + al - 1) & ~(al - 1);
     uint64_t n = r->import_hi - r->import_lo;
@@ -195,6 +199,15 @@ static int import_pool(VkCtx *c, PoolRec *r, uint64_t addr, uint64_t size) {
     VkMemoryAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .pNext = &im, .allocationSize = n,
                                .memoryTypeIndex = (uint32_t)type};
     static int32_t n_slow_alloc;
+#ifdef __PROSPERO__
+    // The PS5 winsys imports by making the pages CPU and GPU read-write (radv_ps5_memory_grant_gpu: sceKernelMprotect
+    // 0x33), over whatever the write watch set. So: the watch learns the range is GPU-mapped (its later protections keep
+    // the GPU bits, or the GPU faults), the pages are committed and held writable around the import, and the release
+    // marks them written, so the next query arms them again (read-only for the CPU, still GPU read-write).
+    plat_mem_gpu_import(r->import_lo, n, 1);
+    int held = plat_mem_back_hold(r->import_lo, n);
+    r->gpu_granted = 1;
+#endif
     uint64_t ta = qpc();
     res = vkAllocateMemory(c->device, &ai, NULL, &r->mem);
     if (res != VK_SUCCESS && known && p_host_props) {
@@ -210,6 +223,13 @@ static int import_pool(VkCtx *c, PoolRec *r, uint64_t addr, uint64_t size) {
         }
     }
     if (res != VK_SUCCESS) r->mem = VK_NULL_HANDLE;
+#ifdef __PROSPERO__
+    if (held) plat_mem_back_release(r->import_lo, n);
+    if (res != VK_SUCCESS) {
+        plat_mem_gpu_import(r->import_lo, n, 0);
+        r->gpu_granted = 0;
+    }
+#endif
     uint64_t alloc_ns = qpc() - ta;
     __atomic_add_fetch(&import_alloc_ns, alloc_ns, __ATOMIC_RELAXED);
     double alloc_ms = (double)alloc_ns / 1e6;
@@ -217,6 +237,9 @@ static int import_pool(VkCtx *c, PoolRec *r, uint64_t addr, uint64_t size) {
         rt_log("vk: importing %llu MiB of guest memory took %.1f ms in vkAllocateMemory", (unsigned long long)(n >> 20), alloc_ms);
     if (res != VK_SUCCESS || (res = vkBindBufferMemory(c->device, r->buf, r->mem, 0)) != VK_SUCCESS) {
         rt_log("vk: pool %#llx+%#llx: host memory import failed (%d)", (unsigned long long)addr, (unsigned long long)size, (int)res);
+#ifdef __PROSPERO__
+        if (r->gpu_granted) plat_mem_gpu_import(r->import_lo, n, 0), r->gpu_granted = 0;
+#endif
         if (r->mem) vkFreeMemory(c->device, r->mem, NULL);
         vkDestroyBuffer(c->device, r->buf, NULL);
         r->buf = VK_NULL_HANDLE;
@@ -503,6 +526,12 @@ void vk_pool_fini(pool_t *p) {
         pool_fini_note(r->size, t1 - t0, qpc() - t1);
     }
     vk_mem_collect();
+#ifdef __PROSPERO__
+    if (r->gpu_granted) {   // import_pool's count: the watch's protections of these pages drop the GPU bits again
+        plat_mem_gpu_import(r->import_lo, r->import_hi - r->import_lo, 0);
+        r->gpu_granted = 0;
+    }
+#endif
     // A mirrored or guarded-snapshot pool's record and buffers outlive the submission being recorded, whose sync copies
     // and write-backs may name them (the game frees a pool only once the GPU is done with it, but its CPU writes may
     // still be queued).
@@ -1189,6 +1218,9 @@ static void hash_pool_pages(uint64_t lo, uint64_t hi, uint64_t *out) {
 // CPU write before, during, or after the import. Lock order: pool_lock (caller) -> lazy_lock (caller) -> gen_lock.
 static int import_pool_preserve_ww(VkCtx *c, PoolRec *r) {
     uint64_t al = (c && c->min_imported_host_alignment) ? c->min_imported_host_alignment : 0x1000;
+#ifdef __PROSPERO__
+    if (al < 0x4000) al = 0x4000;   // as import_pool: the whole 16 KiB pages it imports
+#endif
     uint64_t lo = (r->lo & ~(al - 1)) & ~0xfffull;
     uint64_t hi = (((r->lo + r->size + al - 1) & ~(al - 1)) + 0xfff) & ~0xfffull;
     mem_thaw(lo, hi > lo ? hi - lo : r->size);   // the import may need write access to the pages; thaw before gen_lock
@@ -1842,7 +1874,9 @@ static void mirror_mode(int discrete) {
     freeze_idle = fi && *fi ? atoi(fi) : 60;
     if (freeze_idle < 0) freeze_idle = 0;
     const char *sh = cfg_get("TOTK_SHADOW");
-#if defined(_WIN32) || defined(__APPLE__)
+#if defined(_WIN32) || defined(__APPLE__) || defined(__PROSPERO__)
+    // PS5: the GPU reads the guest pages in place (import_pool's 16 KiB grant); shadow copies cost the Book Hub about
+    // 6 ms a frame (console test 2026-12-29: 25-35 fps with shadow storage, 33-38 without, no faults)
     shadow_on = sh && *sh && strcmp(sh, "0");
 #else
     shadow_on = !sh || !*sh || strcmp(sh, "0");
